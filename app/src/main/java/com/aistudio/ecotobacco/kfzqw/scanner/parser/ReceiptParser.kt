@@ -35,9 +35,22 @@ object ReceiptParser {
         "12", "16", "20", "24", "50", "76", "100", "234", "555", "777"
     )
 
-    // Pola baris harga kasir 2-baris: "1 x 133.000   Rp 133.000" atau "1.5 kg x 100.000 Rp 150.000"
+    // Pola baris harga kasir 2-baris:
+    // "1 x 133.000   Rp 133.000", "1 X 133,000 Rp 133.000 ✓", "1X133,000 Rp 133.000 v"
     private val TWO_LINE_QTY_ROW = Regex(
-        """^([0-9OoIl]+(?:[.,][0-9OoIl]+)?)\s*(?:([a-zA-Z]+)\s+)?[xX×*]\s*(?:R[pobd]\.?\s*)?([0-9OoIl.,]+)\s+(?:R[pobd]\.?\s*)?([0-9OoIl.,]+)$""",
+        """^([0-9OoIl]+(?:[.,][0-9OoIl]+)?)\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)\s+(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:\s+(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Baris kiri yang terpisah saat struk agak miring: "1 X 133,000" (tanpa subtotal di kanan)
+    private val SPLIT_LEFT_QTY_PRICE_ROW = Regex(
+        """^([0-9OoIl]+(?:[.,][0-9OoIl]+)?)\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Baris kanan terpisah saat struk agak miring: "Rp 133.000" (+ opsional coretan centang)
+    private val SPLIT_RIGHT_PRICE_ROW = Regex(
+        """^(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:\s+(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -47,8 +60,8 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Regex pola pemisah dekoratif (garis putus-putus atau strip pada nota)
-    private val SEPARATOR_REGEX = Regex("^[\\-=_*.#~\\s]{3,}$")
+    // Regex pola pemisah dekoratif (garis putus-putus atau strip pada nota, termasuk titik/koma acak)
+    private val SEPARATOR_REGEX = Regex("""^[\-=_*.#~,:\s]{3,}$""")
 
     // Regex kata kunci summary / transaksi non-item
     private val SUMMARY_ROW_REGEX = Regex(
@@ -64,8 +77,15 @@ object ReceiptParser {
     private val FOOTER_METADATA_PATTERNS = listOf(
         "TERIMA KASIH", "TERIMAKASIH", "THANK YOU", "SELAMAT DATANG", "SELAMAT BELANJA",
         "NO.NOTA", "NO. NOTA", "NO.FAKTUR", "NO FAKTUR", "NO.STRUK", "INVOICE",
-        "NPWP", "TELP:", "TELP.", "TLP:", "WA:", "WHATSAPP", "KASIR:", "KASIR :", "CASHIER", "OPERATOR"
+        "NPWP", "TELP:", "TELP.", "TLP:", "WA:", "WHATSAPP", "KASIR:", "KASIR :", "CASHIER", "OPERATOR",
+        "POWERED BY", "LINK KRITIK", "KRITIK DAN SARAN", "WWW.", "HTTP://", "HTTPS://", ".CO.ID", ".COM/"
     )
+
+    private val RECEIPT_NUMBER_ROW_REGEX = Regex("""^NO[.:#\s-]*[A-Z0-9]+[-/][A-Z0-9-]+$""", RegexOption.IGNORE_CASE)
+    private val DATE_LINE_REGEX = Regex("""\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b""")
+    private val TIME_LINE_REGEX = Regex("""\b\d{1,2}:\d{2}(:\d{2})?\b""")
+    private val LONG_CODE_ONLY_REGEX = Regex("""^\d{8,}$""")
+    private val LEADING_INDEX_REGEX = Regex("""^\d{1,2}[.)]$""")
 
     // ---------- 1. Susun ulang baris dari koordinat ----------
 
@@ -87,8 +107,8 @@ object ReceiptParser {
                 val rowCenterY = row.map { (it.top + it.bottom) / 2.0 }.average()
                 val diff = abs(rowCenterY - lineCenterY)
 
-                // Toleransi adaptif: 50% dari tinggi baris, minimum 8px
-                val dynamicTolerance = maxOf(8.0, rowAvgHeight * 0.50)
+                // Toleransi adaptif: 65% dari tinggi baris, minimum 10px agar nota sedikit miring tetap sejajar
+                val dynamicTolerance = maxOf(10.0, rowAvgHeight * 0.65)
 
                 if (diff <= dynamicTolerance && diff < minDiff) {
                     minDiff = diff
@@ -103,28 +123,77 @@ object ReceiptParser {
             }
         }
 
-        return rows
+        val orderedRows = rows
             .sortedBy { row -> row.map { (it.top + it.bottom) / 2.0 }.average() }
-            .map { row -> row.sortedBy { it.left } }
+            .map { row -> row.sortedBy { it.left }.toMutableList() }
+            .toMutableList()
+
+        // Post-pass untuk struk miring: gabungkan baris "qty x harga" di kiri dengan "Rp subtotal" terpisah di kanan
+        var idx = 0
+        while (idx < orderedRows.size) {
+            val current = orderedRows[idx]
+            val currentText = normalizeRowText(rowText(current))
+            if (SPLIT_LEFT_QTY_PRICE_ROW.matches(currentText)) {
+                val currentCenterY = current.map { (it.top + it.bottom) / 2.0 }.average()
+                val currentAvgH = current.map { maxOf(1, it.bottom - it.top) }.average()
+                val currentMaxRight = current.maxOf { it.right }
+
+                val candidateIdx = listOf(idx + 1, idx - 1).firstOrNull { adj ->
+                    if (adj !in orderedRows.indices) return@firstOrNull false
+                    val adjRow = orderedRows[adj]
+                    val adjText = normalizeRowText(rowText(adjRow))
+                    if (!SPLIT_RIGHT_PRICE_ROW.matches(adjText)) return@firstOrNull false
+                    val adjMinLeft = adjRow.minOf { it.left }
+                    val adjCenterY = adjRow.map { (it.top + it.bottom) / 2.0 }.average()
+                    adjMinLeft > currentMaxRight && abs(adjCenterY - currentCenterY) <= maxOf(18.0, currentAvgH * 1.45)
+                }
+
+                if (candidateIdx != null) {
+                    current.addAll(orderedRows[candidateIdx])
+                    current.sortBy { it.left }
+                    orderedRows.removeAt(candidateIdx)
+                    if (candidateIdx < idx) idx--
+                }
+            }
+            idx++
+        }
+
+        return orderedRows
     }
 
     fun rowText(row: List<OcrLine>): String =
-        row.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim()
+        normalizeRowText(row.joinToString(" ") { it.text.trim() }.replace(Regex("\\s+"), " ").trim())
+
+    private fun normalizeRowText(text: String): String {
+        return text
+            // Gabungkan pemisah ribuan yang terputus spasi oleh OCR: "133 .000" atau "133. 000"
+            .replace(Regex("""\b(\d{1,3})\s+([.,]\d{3})\b"""), "$1$2")
+            .replace(Regex("""\b(\d{1,3}[.,])\s+(\d{3})\b"""), "$1$2")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
 
     // ---------- 2. Normalisasi angka ----------
+
+    private fun normalizeConfusableDigits(raw: String): String {
+        if (!raw.any { it.isDigit() }) return raw
+        return raw
+            .replace('O', '0').replace('o', '0')
+            .replace('l', '1').replace('I', '1')
+            .replace('S', '5').replace('s', '5')
+            .replace('B', '8')
+    }
 
     /**
      * "Rp 1.545.000" / "133.000" / "1l3.OOO" -> Long. Null kalau tidak ada digit sama sekali (kecuali requireDigit = false).
      */
     fun toAmount(raw: String, requireDigit: Boolean = true): Long? {
         if (requireDigit && raw.none { it.isDigit() }) return null
-        val cleaned = raw
-            .trim()
-            .replace(Regex("^(?i)r[pobd]\\.?"), "")
-            .replace(Regex("[.,]00$"), "")          // buang ",00" atau ".00" desimal
-            .replace('O', '0').replace('o', '0')
-            .replace('l', '1').replace('I', '1')
-            .replace(Regex("[^0-9]"), "")           // buang pemisah ribuan
+        val cleaned = normalizeConfusableDigits(
+            raw.trim()
+                .replace(Regex("^(?i)r[pobd]\\.?"), "")
+                .replace(Regex("[.,]00$"), "")
+        ).replace(Regex("[^0-9]"), "")
         return cleaned.toLongOrNull()
     }
 
@@ -337,6 +406,13 @@ object ReceiptParser {
         if (FOOTER_METADATA_PATTERNS.any { upper.contains(it) }) {
             return true
         }
+        if (RECEIPT_NUMBER_ROW_REGEX.matches(trimmed) ||
+            LONG_CODE_ONLY_REGEX.matches(trimmed.replace(" ", "")) ||
+            DATE_LINE_REGEX.containsMatchIn(trimmed) ||
+            TIME_LINE_REGEX.containsMatchIn(trimmed)
+        ) {
+            return true
+        }
 
         val words = upper.split(Regex("[\\s|:;]+")).filter { it.isNotBlank() }
         val hasItemWord = words.any { it in TABLE_HEADER_ITEM_WORDS }
@@ -352,6 +428,7 @@ object ReceiptParser {
         val trimmed = rowText.trim()
         if (trimmed.length < 3) return true
         if (SEPARATOR_REGEX.matches(trimmed)) return true
+        if (trimmed.none { it.isLetterOrDigit() }) return true
 
         val upper = trimmed.uppercase()
         if (SUMMARY_ROW_REGEX.containsMatchIn(upper)) return true
@@ -435,7 +512,15 @@ object ReceiptParser {
         rowLines: List<OcrLine>,
         fullRowText: String
     ): ScannedItem? {
-        val tokens = fullRowText.split(Regex("\\s+")).filter { it.isNotBlank() }
+        var tokens = fullRowText.split(Regex("\\s+")).filter { it.isNotBlank() }
+        // Buang nomor urut di awal baris tabel, mis. "1. Surya 16 ..." atau "2) Tembakau ..."
+        if (tokens.size >= 3 && LEADING_INDEX_REGEX.matches(tokens[0])) {
+            tokens = tokens.drop(1)
+        }
+        // Buang tanda centang / simbol tunggal sisa coretan pulpen di paling kanan baris
+        while (tokens.size >= 3 && isTrailingNoiseToken(tokens.last())) {
+            tokens = tokens.dropLast(1)
+        }
         if (tokens.isEmpty()) return null
 
         val confidenceList = rowLines.mapNotNull { it.confidence }
@@ -663,10 +748,8 @@ object ReceiptParser {
         // Harus mengandung minimal 1 digit asli agar kata biasa tidak terbaca sebagai nominal
         if (!clean.any { it.isDigit() }) return null
 
-        // Normalisasi karakter OCR yang sering tertukar jika menempel pada angka (O/o -> 0, l/I -> 1)
-        clean = clean
-            .replace('O', '0').replace('o', '0')
-            .replace('l', '1').replace('I', '1')
+        // Normalisasi karakter OCR yang sering tertukar jika menempel pada angka (O/o -> 0, l/I -> 1, S -> 5, B -> 8)
+        clean = normalizeConfusableDigits(clean)
 
         // Pastikan tidak ada huruf lain tersisa
         val nonNumericChars = clean.filter { !it.isDigit() && it != '.' && it != ',' }
@@ -789,5 +872,12 @@ object ReceiptParser {
         if (word == null) return null
         val clean = word.lowercase().trim().removeSuffix(",").removeSuffix(".")
         return KNOWN_UNITS.find { it == clean }
+    }
+
+    private fun isTrailingNoiseToken(token: String): Boolean {
+        val t = token.trim()
+        if (t.isEmpty()) return false
+        if (t.all { !it.isLetterOrDigit() } && t.length <= 3) return true
+        return t in setOf("v", "V", "m", "M", "n", "N", "r", "R")
     }
 }

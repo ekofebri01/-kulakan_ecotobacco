@@ -85,30 +85,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.parser.ProductFuzzyMatcher
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 private fun findMatchingProduct(name: String, products: List<ProductEntity>): ProductEntity? {
-    val clean = name.trim().lowercase(Locale.ROOT)
-    if (clean.isBlank()) return null
-    // 1. Exact match ignore case
-    products.find { it.name.trim().lowercase(Locale.ROOT) == clean }?.let { return it }
-    // 2. Alphanumeric match (ignoring dots, dashes, punctuation)
-    val alphaClean = clean.filter { it.isLetterOrDigit() }
-    if (alphaClean.isNotEmpty()) {
-        products.find { it.name.filter { c -> c.isLetterOrDigit() }.lowercase(Locale.ROOT) == alphaClean }?.let { return it }
-    }
-    // 3. Substring match for longer names
-    if (clean.length >= 4) {
-        products.find {
-            val pName = it.name.trim().lowercase(Locale.ROOT)
-            pName.isNotBlank() && (clean.contains(pName) || pName.contains(clean))
-        }?.let { return it }
-    }
-    return null
+    return ProductFuzzyMatcher.findBestMatch(name, products)?.product
 }
 
 private data class ScannedItemState(
@@ -135,13 +121,36 @@ fun ScanResultDialog(
 
     var itemStates by remember(scannedResult, productMasterList) {
         mutableStateOf(scannedResult.items.mapIndexed { index, item ->
-            val matchedProduct = findMatchingProduct(item.name, productMasterList)
+            val fuzzyMatch = ProductFuzzyMatcher.findBestMatch(item.name, productMasterList)
+            val matchedProduct = fuzzyMatch?.product
+            val resolvedName = if (fuzzyMatch != null && fuzzyMatch.isAutoMatch) {
+                matchedProduct!!.name
+            } else {
+                item.name
+            }
             val resolvedUnit = matchedProduct?.unit?.takeIf { it.isNotBlank() && !it.equals("unit", ignoreCase = true) }
                 ?: if (item.unit.isNotBlank() && !item.unit.equals("unit", ignoreCase = true)) item.unit else "pcs"
 
+            val priceDeviationWarning = if (matchedProduct != null && matchedProduct.price > 0.0 && item.price > 0.0) {
+                val diffRatio = abs(item.price - matchedProduct.price) / matchedProduct.price
+                if (diffRatio > 0.35) {
+                    "Harga berbeda jauh dari DB (Rp %,.0f)".format(matchedProduct.price)
+                } else null
+            } else null
+
+            val combinedReason = listOfNotNull(item.reviewReason, priceDeviationWarning)
+                .distinct()
+                .joinToString("; ")
+                .ifBlank { null }
+
             ScannedItemState(
                 id = index,
-                item = item.copy(unit = resolvedUnit),
+                item = item.copy(
+                    name = resolvedName,
+                    unit = resolvedUnit,
+                    needsReview = item.needsReview || priceDeviationWarning != null,
+                    reviewReason = combinedReason
+                ),
                 isSelected = true
             )
         })
@@ -473,12 +482,8 @@ fun ScanResultDialog(
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             var searchQuery by remember { mutableStateOf(item.name) }
-                                            val suggestions = remember(searchQuery) {
-                                                if (searchQuery.length >= 2) {
-                                                    productMasterList.filter {
-                                                        it.name.contains(searchQuery, ignoreCase = true)
-                                                    }.take(5)
-                                                } else emptyList()
+                                            val suggestions = remember(searchQuery, productMasterList) {
+                                                ProductFuzzyMatcher.findSuggestions(searchQuery, productMasterList, limit = 5)
                                             }
 
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -688,10 +693,20 @@ fun ScanResultDialog(
                                             },
                                             supportingContent = {
                                                 val qtyDisplay = if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ",")
-                                                Text(
-                                                    "$qtyDisplay ${item.unit} × Rp %,.0f".format(item.price),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        "$qtyDisplay ${item.unit} × Rp %,.0f".format(item.price),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    if (item.needsReview && !item.reviewReason.isNullOrBlank()) {
+                                                        Text(
+                                                            text = "Perlu dicek: ${item.reviewReason}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.error,
+                                                            fontSize = 10.sp
+                                                        )
+                                                    }
+                                                }
                                             },
                                             trailingContent = {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {

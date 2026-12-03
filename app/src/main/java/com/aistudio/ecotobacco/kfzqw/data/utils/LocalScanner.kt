@@ -3,6 +3,7 @@ package com.aistudio.ecotobacco.kfzqw.data.utils
 import android.content.Context
 import android.net.Uri
 import com.aistudio.ecotobacco.kfzqw.scanner.engine.OcrEngine
+import com.aistudio.ecotobacco.kfzqw.scanner.engine.ReceiptImagePreprocessor
 import com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine
 import com.aistudio.ecotobacco.kfzqw.scanner.model.OcrResult
 import com.aistudio.ecotobacco.kfzqw.scanner.parser.ReceiptParser
@@ -19,7 +20,7 @@ import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
 
 /**
- * Adapter LocalScanner yang menghubungkan UI pemindai nota dengan mesin OCR & Parser v4.6 (`scanner/`).
+ * Adapter LocalScanner yang menghubungkan UI pemindai nota dengan mesin OCR & Parser v5.2 (`scanner/`).
  */
 object LocalScanner {
 
@@ -62,33 +63,84 @@ object LocalScanner {
         """(20[2-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])""".toRegex()
     )
 
+    private suspend fun recognizeImage(image: InputImage): Text = suspendCancellableCoroutine { continuation ->
+        OcrEngine.recognizer.process(image)
+            .addOnSuccessListener { text ->
+                if (continuation.isActive) continuation.resume(text)
+            }
+            .addOnFailureListener { e ->
+                if (continuation.isActive) continuation.resumeWithException(e)
+            }
+    }
+
     suspend fun scanReceipt(context: Context, imageUri: Uri): ScannedResult = withContext(Dispatchers.IO) {
+        var decodedBitmap: android.graphics.Bitmap? = null
+        var enhancedBitmap: android.graphics.Bitmap? = null
         try {
-            val image = InputImage.fromFilePath(context, imageUri)
-            val visionText = suspendCancellableCoroutine<Text> { continuation ->
-                OcrEngine.recognizer.process(image)
-                    .addOnSuccessListener { text ->
-                        if (continuation.isActive) continuation.resume(text)
-                    }
-                    .addOnFailureListener { e ->
-                        if (continuation.isActive) continuation.resumeWithException(e)
-                    }
+            decodedBitmap = ReceiptImagePreprocessor.decodeBitmapFromUri(context, imageUri)
+            if (decodedBitmap == null) {
+                val fallbackImage = InputImage.fromFilePath(context, imageUri)
+                val fallbackText = recognizeImage(fallbackImage)
+                if (fallbackText.text.isBlank()) {
+                    return@withContext ScannedResult(
+                        items = emptyList(),
+                        parsingReport = "--- RECEIPT PARSING REPORT ---\nOCR tidak mendeteksi teks pada nota."
+                    )
+                }
+                return@withContext processSpatialReadingLogic(fallbackText)
             }
 
-            if (visionText.text.isBlank()) {
-                return@withContext ScannedResult(
-                    items = emptyList(),
-                    parsingReport = "--- RECEIPT PARSING REPORT ---\nOCR tidak mendeteksi teks pada nota."
-                )
+            enhancedBitmap = ReceiptImagePreprocessor.enhanceForReceiptOcr(decodedBitmap)
+            val enhancedVisionText = recognizeImage(InputImage.fromBitmap(enhancedBitmap, 0))
+            val enhancedResult = if (enhancedVisionText.text.isNotBlank()) {
+                processSpatialReadingLogic(enhancedVisionText)
+            } else {
+                null
             }
 
-            processSpatialReadingLogic(visionText)
+            // Dual-pass: jalankan juga gambar asli hanya jika hasil enhanced kosong atau sangat minim item
+            val finalResult = if (enhancedResult != null && enhancedResult.items.isNotEmpty() && enhancedResult.overallConfidence >= 75) {
+                enhancedResult
+            } else {
+                val rawVisionText = recognizeImage(InputImage.fromBitmap(decodedBitmap, 0))
+                val rawResult = if (rawVisionText.text.isNotBlank()) {
+                    processSpatialReadingLogic(rawVisionText)
+                } else {
+                    null
+                }
+                selectBetterScanResult(enhancedResult, rawResult)
+            }
+
+            finalResult ?: ScannedResult(
+                items = emptyList(),
+                parsingReport = "--- RECEIPT PARSING REPORT ---\nOCR tidak mendeteksi teks pada nota."
+            )
         } catch (e: Exception) {
             AppLogger.e("LocalScanner", "Gagal scan nota", e)
             ScannedResult(
                 items = emptyList(),
                 parsingReport = "--- RECEIPT PARSING REPORT ---\nGagal membaca nota: ${e.message ?: "kesalahan tidak diketahui"}"
             )
+        } finally {
+            if (enhancedBitmap != null && enhancedBitmap !== decodedBitmap && !enhancedBitmap.isRecycled) {
+                enhancedBitmap.recycle()
+            }
+            if (decodedBitmap != null && !decodedBitmap.isRecycled) {
+                decodedBitmap.recycle()
+            }
+        }
+    }
+
+    private fun selectBetterScanResult(primary: ScannedResult?, secondary: ScannedResult?): ScannedResult? {
+        if (primary == null) return secondary
+        if (secondary == null) return primary
+        val primaryValidCount = primary.items.count { !it.needsReview }
+        val secondaryValidCount = secondary.items.count { !it.needsReview }
+        return when {
+            secondary.items.size > primary.items.size -> secondary
+            secondary.items.size == primary.items.size && secondaryValidCount > primaryValidCount -> secondary
+            secondary.items.size == primary.items.size && secondary.overallConfidence > primary.overallConfidence + 5 -> secondary
+            else -> primary
         }
     }
 
@@ -217,15 +269,18 @@ object LocalScanner {
     }
 
     private fun extractShopName(rows: List<String>): String? {
-        for (line in rows.take(5)) {
+        for (line in rows.take(6)) {
             val lower = line.lowercase()
-            if (lower.startsWith("jl") || lower.contains("telp") || lower.contains("no.") ||
-                lower.contains("nota") || lower.contains("tanggal") || lower.contains("kasir") ||
-                lower.all { !it.isLetter() }
+            if (lower.startsWith("jl") || lower.startsWith("jln") || lower.contains("telp") ||
+                lower.contains("no.") || lower.contains("nota") || lower.contains("tanggal") ||
+                lower.contains("kasir") || lower.all { !it.isLetter() } ||
+                Regex("""\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b""").containsMatchIn(line) ||
+                Regex("""\b\d{1,2}:\d{2}(:\d{2})?\b""").containsMatchIn(line)
             ) {
                 continue
             }
-            if (line.length in 3..42 && !line.contains(" x ", ignoreCase = true)) {
+            val letterCount = line.count { it.isLetter() }
+            if (letterCount >= 3 && line.length in 3..45 && !line.contains(" x ", ignoreCase = true)) {
                 return line.trim()
             }
         }

@@ -152,4 +152,61 @@ class ReceiptParserTest {
         assertEquals(15_000.0, ReceiptParser.parseIndonesianCurrency("15k")!!, 0.01)
         assertEquals(15_000.0, ReceiptParser.parseIndonesianCurrency("Rp15.000,-")!!, 0.01)
     }
+
+    @Test
+    fun testRealKasirPintarReceiptWithCheckmarksAndMixedSeparators() {
+        val lines = listOf(
+            line("MADUMA TEMBAKAU", left = 160, top = 20),
+            line("jl pakel 19 laweyan", left = 150, top = 48),
+            line("277039620261203102837", left = 140, top = 74),
+            line("2026-12-03", left = 40, top = 110),
+            line("maduma grosirsolo", left = 220, top = 110),
+            line("10:28:37", left = 40, top = 136),
+            line("KOH ARI", left = 290, top = 136),
+            line("No.0-1233", left = 40, top = 162),
+            line("------------------------------------", left = 40, top = 185),
+            // Item 1: comma unit price, dot subtotal, red checkmark read as 'v'
+            line("CAMLOK AMERICAN BLEND RED", left = 40, top = 210),
+            line("1 X 133,000", left = 40, top = 238),
+            line("Rp 133.000 v", left = 290, top = 240),
+            // Item 2: tilted slightly so Rp 266.000 sits 26px lower than 2 X 133,000
+            line("CAMLOK Surya", left = 40, top = 270),
+            line("2 X 133,000", left = 40, top = 298),
+            line("Rp 266.000", left = 295, top = 324),
+            // Item 3: brand containing digit "3" + trailing checkmark '/'
+            line("MIX 3 LA", left = 40, top = 355),
+            line("1 X 65,000", left = 40, top = 383),
+            line("Rp 65.000 /", left = 295, top = 384),
+            // Item 4: qty 20 + decimal thousands
+            line("BARACK FLAVOUR MIX", left = 40, top = 415),
+            line("20 X 12,500", left = 40, top = 443),
+            line("Rp 250.000 M", left = 295, top = 444),
+            // Footer
+            line("Total", left = 40, top = 490),
+            line("Rp 714.000", left = 290, top = 492),
+            line("Bayar (Cash)", left = 40, top = 520),
+            line("Rp 714.000", left = 290, top = 522),
+            line("Kembali", left = 40, top = 550),
+            line("Rp 0", left = 330, top = 552),
+            line("Powered by Kasir Pintar", left = 120, top = 600)
+        )
+
+        val parsed = ReceiptParser.parseDetailed(lines)
+        assertTrue("Expected valid receipt, issues=${parsed.issues}", parsed.isValid)
+        assertEquals(4, parsed.items.size)
+        assertEquals("CAMLOK AMERICAN BLEND RED", parsed.items[0].name)
+        assertEquals(133_000L, parsed.items[0].subtotal)
+        assertEquals("CAMLOK Surya", parsed.items[1].name)
+        assertEquals(2, parsed.items[1].qty)
+        assertEquals(266_000L, parsed.items[1].subtotal)
+        assertEquals("MIX 3 LA", parsed.items[2].name)
+        assertEquals(65_000L, parsed.items[2].subtotal)
+        assertEquals("BARACK FLAVOUR MIX", parsed.items[3].name)
+        assertEquals(20, parsed.items[3].qty)
+        assertEquals(12_500L, parsed.items[3].unitPrice)
+        assertEquals(250_000L, parsed.items[3].subtotal)
+        assertEquals(714_000L, parsed.total)
+        assertEquals(714_000L, parsed.paid)
+        assertEquals(0L, parsed.change)
+    }
 }

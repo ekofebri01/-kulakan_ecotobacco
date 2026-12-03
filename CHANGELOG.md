@@ -1,5 +1,15 @@
 # Changelog Eco Tobacco
 
+## v5.2 (Build 24) — 03 Des 2026
+**Peningkatan Akurasi Scanner Nota Offline (Anti Coretan, Struk Miring, & Fuzzy DB)**
+
+### What's New
+- **Pra-pemrosesan Gambar Nota & Penekan Coretan Pulpen**: Foto nota kini otomatis ditingkatkan kontrasnya (termasuk tinta thermal pudar), dikoreksi rotasi EXIF-nya, dan coretan centang pulpen berwarna di samping nominal diredam sebelum dibaca OCR, lengkap dengan dual-pass fallback.
+- **Parser Nota Grosir Lebih Tahan Typo & Struk Miring**: Mendukung nota 2-baris dengan campuran koma-titik ribuan (`133,000` & `Rp 133.000`), membersihkan simbol sisa centang di ujung baris, menyatukan kolom subtotal pada struk agak miring, dan menyaring baris tanggal/jam/kode struk (`No.0-xxxx`) agar tidak masuk sebagai barang.
+- **Auto-Koreksi Nama Produk dari Database (*Fuzzy Matching*)**: Hasil scan dengan typo ringan otomatis dicocokkan ke master produk di database beserta satuan bakunya tanpa tertukar angka varian (seperti `12` vs `16`), ditambah peringatan otomatis jika harga berbeda jauh dari database.
+
+---
+
 ## v5.1 (Build 23) — 27 Nov 2026
 **Perbaikan Deteksi Update GitHub Anti Rate-Limit (HTTP 403)**
 

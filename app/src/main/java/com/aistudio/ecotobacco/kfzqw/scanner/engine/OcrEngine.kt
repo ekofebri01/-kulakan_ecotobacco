@@ -26,6 +26,39 @@ object OcrEngine {
         onSuccess: (OcrResult) -> Unit,
         onError: (Exception) -> Unit
     ) {
+        val enhanced = try {
+            ReceiptImagePreprocessor.enhanceForReceiptOcr(bitmap)
+        } catch (_: Exception) {
+            bitmap
+        }
+        runOcr(
+            bitmap = enhanced,
+            onSuccess = { result ->
+                if (enhanced !== bitmap) {
+                    enhanced.recycle()
+                }
+                if (result.lines.isNotEmpty() || enhanced === bitmap) {
+                    onSuccess(result)
+                } else {
+                    runOcr(bitmap, onSuccess, onError)
+                }
+            },
+            onError = { err ->
+                if (enhanced !== bitmap) {
+                    enhanced.recycle()
+                    runOcr(bitmap, onSuccess, onError)
+                } else {
+                    onError(err)
+                }
+            }
+        )
+    }
+
+    private fun runOcr(
+        bitmap: Bitmap,
+        onSuccess: (OcrResult) -> Unit,
+        onError: (Exception) -> Unit
+    ) {
         try {
             val image = InputImage.fromBitmap(bitmap, 0)
 
