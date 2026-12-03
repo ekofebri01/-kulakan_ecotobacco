@@ -100,4 +100,31 @@ class GitHubUpdateParserTest {
         assertFalse(GitHubUpdateManager.isVersionNewer("4.9", "4.9"))
         assertFalse(GitHubUpdateManager.isVersionNewer("4.8", "4.9"))
     }
+
+    @Test
+    fun computeDownloadChunks_splitsBytesContiguouslyWithoutGaps() {
+        val total = 41_943_043L
+        val chunks = GitHubUpdateManager.computeDownloadChunks(total, 4)
+        assertEquals(4, chunks.size)
+        assertEquals(0L, chunks.first().start)
+        assertEquals(total - 1L, chunks.last().end)
+        for (i in 1 until chunks.size) {
+            assertEquals(chunks[i - 1].end + 1L, chunks[i].start)
+        }
+        assertEquals(total, chunks.sumOf { it.length })
+    }
+
+    @Test
+    fun parseContentRangeTotalBytes_extractsTotalSizeSafely() {
+        assertEquals(54_123_456L, GitHubUpdateManager.parseContentRangeTotalBytes("bytes 0-0/54123456"))
+        assertEquals(-1L, GitHubUpdateManager.parseContentRangeTotalBytes("bytes 0-0/*"))
+        assertEquals(-1L, GitHubUpdateManager.parseContentRangeTotalBytes(null))
+    }
+
+    @Test
+    fun isApkZipHeader_validatesPkZipMagicBytes() {
+        assertTrue(GitHubUpdateManager.isApkZipHeader(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14)))
+        assertFalse(GitHubUpdateManager.isApkZipHeader("<!DOCTYPE html>".toByteArray()))
+        assertFalse(GitHubUpdateManager.isApkZipHeader(byteArrayOf(0x50, 0x4B)))
+    }
 }

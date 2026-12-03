@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -18,11 +17,7 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -37,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -65,7 +61,6 @@ import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModelFactory
 import com.aistudio.ecotobacco.kfzqw.widget.TobaccoAppWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.min
 
 class MainActivity : ComponentActivity() {
 
@@ -240,7 +235,7 @@ fun AppNavigation(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val panelWidthPx = with(density) {
-                min(maxWidth.toPx() * 0.92f, 460.dp.toPx()).coerceAtLeast(1f)
+                maxWidth.toPx().coerceAtLeast(1f)
             }
             val isPanelVisible by remember {
                 derivedStateOf { isSettingsOpen || settingsOpenProgress.value > 0.002f }
@@ -251,7 +246,8 @@ fun AppNavigation(
                     .fillMaxSize()
                     .graphicsLayer {
                         val p = settingsOpenProgress.value
-                        translationX = if (p > 0.001f) -panelWidthPx * 0.07f * p else 0f
+                        translationX = if (p > 0.001f) -panelWidthPx * 0.14f * p else 0f
+                        alpha = if (p > 0.001f) (1f - 0.12f * p).coerceIn(0f, 1f) else 1f
                     }
             ) {
             when (currentRoute) {
@@ -388,17 +384,17 @@ fun AppNavigation(
             }
             }
 
-            // --- SETTINGS SLIDING WINDOW (GPU-ACCELERATED SMOOTH SPRING + GESTURE) ---
+            // --- FULL-SCREEN SETTINGS TRANSITION (SMOOTH SLIDE + SWIPE-RIGHT TO GO BACK) ---
             BackHandler(enabled = isSettingsOpen) {
                 isSettingsOpen = false
             }
 
-            if (isPanelVisible) {
+            if (isPanelVisible && settingsOpenProgress.value < 0.998f) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = settingsOpenProgress.value }
-                        .background(Color.Black.copy(alpha = 0.46f))
+                        .background(Color.Black.copy(alpha = 0.32f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -409,20 +405,13 @@ fun AppNavigation(
             }
 
             if (isSettingsPrewarmed || isPanelVisible) {
-                val windowShape = remember {
-                    RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-                }
-
                 Surface(
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.92f)
-                        .widthIn(max = 460.dp)
+                        .fillMaxSize()
                         .graphicsLayer {
                             val p = settingsOpenProgress.value
                             translationX = (1f - p) * panelWidthPx
-                            alpha = if (p <= 0.001f) 0f else (p * 5f).coerceIn(0f, 1f)
+                            alpha = if (p <= 0.001f) 0f else 1f
                         }
                         .then(
                             if (isPanelVisible) {
@@ -458,11 +447,10 @@ fun AppNavigation(
                                 Modifier.clearAndSetSemantics {}
                             }
                         ),
-                    shape = windowShape,
+                    shape = RectangleShape,
                     color = MaterialTheme.colorScheme.background,
-                    tonalElevation = 8.dp,
-                    shadowElevation = 24.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
                 ) {
                     SettingsScreen(
                         viewModel = viewModel,

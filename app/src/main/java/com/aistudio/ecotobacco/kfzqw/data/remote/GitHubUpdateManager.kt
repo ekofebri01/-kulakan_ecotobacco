@@ -18,19 +18,33 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.aistudio.ecotobacco.kfzqw.utils.AppLogger
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 data class GitHubReleaseInfo(
     val tagName: String,
@@ -83,9 +97,39 @@ class GitHubUpdateManager(private val context: Context) {
 
     private val appContext = context.applicationContext
 
+    private val preferIpv4Dns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val addresses = Dns.SYSTEM.lookup(hostname)
+            // Prioritize IPv4 so broken mobile/ISP IPv6 routes do not stall GitHub CDN TLS handshakes
+            return addresses.sortedBy { if (it is Inet4Address) 0 else 1 }
+        }
+    }
+
+    private val sharedConnectionPool = ConnectionPool(8, 2, TimeUnit.MINUTES)
+
+    private val downloadDispatcher = Dispatcher().apply {
+        maxRequests = 16
+        maxRequestsPerHost = 8
+    }
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .dns(preferIpv4Dns)
+        .connectionPool(sharedConnectionPool)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .build()
+
+    /**
+     * Dedicated HTTP/1.1 client so parallel Range chunk requests open distinct TCP sockets
+     * instead of multiplexing onto a single throttled HTTP/2 stream.
+     */
+    private val parallelChunkClient = OkHttpClient.Builder()
+        .dns(preferIpv4Dns)
+        .dispatcher(downloadDispatcher)
+        .connectionPool(sharedConnectionPool)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .build()
 
     private val prefs = appContext.getSharedPreferences("app_update_prefs", Context.MODE_PRIVATE)
@@ -211,6 +255,51 @@ class GitHubUpdateManager(private val context: Context) {
             val updatedAt: String,
             val releaseNotes: String
         )
+
+        internal data class DownloadChunk(
+            val index: Int,
+            val start: Long,
+            val end: Long
+        ) {
+            val length: Long get() = (end - start + 1L).coerceAtLeast(0L)
+        }
+
+        private const val DOWNLOAD_BUFFER_BYTES = 128 * 1024
+        private const val MIN_PARALLEL_DOWNLOAD_BYTES = 2L * 1024L * 1024L
+        private const val PROGRESS_EMIT_INTERVAL_MS = 250L
+        private const val MAX_CHUNK_RETRIES = 2
+
+        internal fun computeDownloadChunks(totalBytes: Long, partCount: Int): List<DownloadChunk> {
+            if (totalBytes <= 0L) return emptyList()
+            val safeParts = partCount.coerceIn(1, totalBytes.coerceAtMost(8L).toInt())
+            val baseSize = totalBytes / safeParts
+            val remainder = totalBytes % safeParts
+            val chunks = ArrayList<DownloadChunk>(safeParts)
+            var cursor = 0L
+            for (i in 0 until safeParts) {
+                val size = baseSize + if (i < remainder) 1L else 0L
+                if (size <= 0L) continue
+                val end = cursor + size - 1L
+                chunks.add(DownloadChunk(index = i, start = cursor, end = end))
+                cursor = end + 1L
+            }
+            return chunks
+        }
+
+        internal fun parseContentRangeTotalBytes(contentRange: String?): Long {
+            if (contentRange.isNullOrBlank()) return -1L
+            val slashIdx = contentRange.lastIndexOf('/')
+            if (slashIdx == -1 || slashIdx == contentRange.lastIndex) return -1L
+            return contentRange.substring(slashIdx + 1).trim().toLongOrNull() ?: -1L
+        }
+
+        internal fun isApkZipHeader(headerBytes: ByteArray): Boolean {
+            return headerBytes.size >= 4 &&
+                headerBytes[0] == 0x50.toByte() &&
+                headerBytes[1] == 0x4B.toByte() &&
+                headerBytes[2] == 0x03.toByte() &&
+                headerBytes[3] == 0x04.toByte()
+        }
 
         internal fun sanitizeRepo(rawRepo: String): String {
             val cleaned = rawRepo.trim()
@@ -636,7 +725,7 @@ class GitHubUpdateManager(private val context: Context) {
         val errorMessage: String? = null
     )
 
-    private fun fetchLatestReleaseViaWeb(repo: String): WebFallbackResult {
+    private suspend fun fetchLatestReleaseViaWeb(repo: String): WebFallbackResult {
         return try {
             val webLatestUrl = "https://github.com/$repo/releases/latest"
             val latestRequest = Request.Builder()
@@ -666,45 +755,54 @@ class GitHubUpdateManager(private val context: Context) {
             val cleanTagName = resolvedTag.removePrefix("v").removePrefix("V").trim()
             val encodedTag = URLEncoder.encode(resolvedTag, "UTF-8").replace("+", "%20")
 
-            // 1. Fetch expanded_assets fragment to discover direct .apk download URL
-            var parsedApk: ParsedApkAsset? = null
-            try {
-                val assetsUrl = "https://github.com/$repo/releases/expanded_assets/$encodedTag"
-                val assetsReq = Request.Builder()
-                    .url(assetsUrl)
-                    .header("Accept", "text/html")
-                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) EcoTobacco-Android")
-                    .build()
-                client.newCall(assetsReq).execute().use { assetsResp ->
-                    if (assetsResp.isSuccessful) {
-                        val assetsHtml = assetsResp.body?.string().orEmpty()
-                        parsedApk = parseApkAssetFromExpandedAssetsHtml(assetsHtml, repo)
+            // Fetch expanded_assets & releases.atom concurrently to cut fallback latency in half
+            val (parsedApk, parsedAtom) = coroutineScope {
+                val apkDeferred = async(Dispatchers.IO) {
+                    var result: ParsedApkAsset? = null
+                    try {
+                        val assetsUrl = "https://github.com/$repo/releases/expanded_assets/$encodedTag"
+                        val assetsReq = Request.Builder()
+                            .url(assetsUrl)
+                            .header("Accept", "text/html")
+                            .header("User-Agent", "Mozilla/5.0 (Linux; Android 13) EcoTobacco-Android")
+                            .build()
+                        client.newCall(assetsReq).execute().use { assetsResp ->
+                            if (assetsResp.isSuccessful) {
+                                val assetsHtml = assetsResp.body?.string().orEmpty()
+                                result = parseApkAssetFromExpandedAssetsHtml(assetsHtml, repo)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w("GitHubUpdateManager", "Fallback expanded_assets notice: ${e.message}")
                     }
+                    result
                 }
-            } catch (e: Exception) {
-                Log.w("GitHubUpdateManager", "Fallback expanded_assets notice: ${e.message}")
+
+                val atomDeferred = async(Dispatchers.IO) {
+                    var result: ParsedAtomRelease? = null
+                    try {
+                        val atomUrl = "https://github.com/$repo/releases.atom"
+                        val atomReq = Request.Builder()
+                            .url(atomUrl)
+                            .header("Accept", "application/atom+xml,application/xml,text/xml")
+                            .header("User-Agent", "EcoTobacco-Android")
+                            .build()
+                        client.newCall(atomReq).execute().use { atomResp ->
+                            if (atomResp.isSuccessful) {
+                                val atomXml = atomResp.body?.string().orEmpty()
+                                result = parseReleaseNotesFromAtomXml(atomXml, resolvedTag)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w("GitHubUpdateManager", "Fallback releases.atom notice: ${e.message}")
+                    }
+                    result
+                }
+
+                apkDeferred.await() to atomDeferred.await()
             }
 
-            // 2. Fetch releases.atom feed (best-effort) for title, timestamp, and release notes
-            var parsedAtom: ParsedAtomRelease? = null
-            try {
-                val atomUrl = "https://github.com/$repo/releases.atom"
-                val atomReq = Request.Builder()
-                    .url(atomUrl)
-                    .header("Accept", "application/atom+xml,application/xml,text/xml")
-                    .header("User-Agent", "EcoTobacco-Android")
-                    .build()
-                client.newCall(atomReq).execute().use { atomResp ->
-                    if (atomResp.isSuccessful) {
-                        val atomXml = atomResp.body?.string().orEmpty()
-                        parsedAtom = parseReleaseNotesFromAtomXml(atomXml, resolvedTag)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w("GitHubUpdateManager", "Fallback releases.atom notice: ${e.message}")
-            }
-
-            val hasDirectApk = parsedApk != null && parsedApk!!.downloadUrl.isNotBlank()
+            val hasDirectApk = parsedApk != null && parsedApk.downloadUrl.isNotBlank()
             val release = GitHubReleaseInfo(
                 tagName = resolvedTag,
                 versionName = cleanTagName,
@@ -750,8 +848,256 @@ class GitHubUpdateManager(private val context: Context) {
         }
     }
 
+    private data class DownloadProbeResult(
+        val resolvedUrl: String,
+        val totalBytes: Long,
+        val supportsRanges: Boolean
+    )
+
+    private fun probeDownloadTarget(downloadUrl: String, expectedSize: Long): DownloadProbeResult? {
+        // Probe with a 1-byte Range GET: resolves the GitHub -> CDN redirect once and
+        // definitively confirms both 206 Range support and exact Content-Range total size.
+        return try {
+            val probeReq = Request.Builder()
+                .url(downloadUrl)
+                .header("User-Agent", "EcoTobacco-Android")
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=0-0")
+                .build()
+
+            client.newCall(probeReq).execute().use { response ->
+                val contentType = response.body?.contentType()?.toString().orEmpty()
+                if (contentType.contains("text/html", ignoreCase = true)) {
+                    return null
+                }
+                val finalUrl = response.request.url.toString()
+                if (response.code == 206) {
+                    val rangeTotal = parseContentRangeTotalBytes(response.header("Content-Range"))
+                    val resolvedTotal = if (rangeTotal > 0L) rangeTotal else expectedSize
+                    DownloadProbeResult(
+                        resolvedUrl = finalUrl,
+                        totalBytes = resolvedTotal,
+                        supportsRanges = resolvedTotal >= MIN_PARALLEL_DOWNLOAD_BYTES
+                    )
+                } else if (response.isSuccessful) {
+                    val len = response.body?.contentLength() ?: -1L
+                    val resolvedTotal = if (len > 0L) len else expectedSize
+                    val acceptRanges = response.header("Accept-Ranges")?.equals("bytes", ignoreCase = true) == true
+                    DownloadProbeResult(
+                        resolvedUrl = finalUrl,
+                        totalBytes = resolvedTotal,
+                        supportsRanges = acceptRanges && resolvedTotal >= MIN_PARALLEL_DOWNLOAD_BYTES
+                    )
+                } else {
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("GitHubUpdateManager", "Probe range download notice: ${e.message}")
+            null
+        }
+    }
+
+    private suspend fun downloadParallelMultiChunk(
+        url: String,
+        targetFile: File,
+        totalBytes: Long,
+        release: GitHubReleaseInfo
+    ): Boolean {
+        val partCount = if (totalBytes >= 4L * 1024L * 1024L) 4 else 2
+        val chunks = computeDownloadChunks(totalBytes, partCount)
+        if (chunks.size < 2) return false
+
+        RandomAccessFile(targetFile, "rw").use { raf ->
+            raf.setLength(totalBytes)
+        }
+
+        val totalDownloaded = AtomicLong(0L)
+        val startTimeMs = System.currentTimeMillis()
+        val lastEmitTimeMs = AtomicLong(startTimeMs)
+        val lastEmitBytes = AtomicLong(0L)
+        val smoothedSpeed = AtomicLong(0L)
+        val emitLock = Any()
+
+        fun publishProgress(force: Boolean = false) {
+            val now = System.currentTimeMillis()
+            val prevTime = lastEmitTimeMs.get()
+            val elapsed = now - prevTime
+            if (!force && elapsed < PROGRESS_EMIT_INTERVAL_MS) return
+
+            synchronized(emitLock) {
+                val lockedNow = System.currentTimeMillis()
+                val lockedElapsed = lockedNow - lastEmitTimeMs.get()
+                if (!force && lockedElapsed < PROGRESS_EMIT_INTERVAL_MS) return
+
+                val downloaded = totalDownloaded.get().coerceIn(0L, totalBytes)
+                val prevBytes = lastEmitBytes.get()
+                if (lockedElapsed > 0L) {
+                    val instantSpeed = ((downloaded - prevBytes).coerceAtLeast(0L) * 1000L) / lockedElapsed.coerceAtLeast(1L)
+                    val prevSpeed = smoothedSpeed.get()
+                    val avgSpeed = if (prevSpeed <= 0L) instantSpeed else ((prevSpeed * 6L + instantSpeed * 4L) / 10L)
+                    smoothedSpeed.set(avgSpeed)
+                    lastEmitTimeMs.set(lockedNow)
+                    lastEmitBytes.set(downloaded)
+                }
+                val percent = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                _updateState.value = InAppUpdateState.Downloading(
+                    progressPercent = percent,
+                    bytesDownloaded = downloaded,
+                    totalBytes = totalBytes,
+                    speedBytesPerSec = smoothedSpeed.get(),
+                    release = release
+                )
+            }
+        }
+
+        coroutineScope {
+            chunks.map { chunk ->
+                async(Dispatchers.IO) {
+                    var currentOffset = chunk.start
+                    var attempt = 0
+
+                    while (currentOffset <= chunk.end) {
+                        try {
+                            val req = Request.Builder()
+                                .url(url)
+                                .header("User-Agent", "EcoTobacco-Android")
+                                .header("Accept-Encoding", "identity")
+                                .header("Range", "bytes=$currentOffset-${chunk.end}")
+                                .build()
+
+                            parallelChunkClient.newCall(req).execute().use { resp ->
+                                val body = resp.body
+                                if (resp.code != 206 || body == null) {
+                                    throw IllegalStateException("Server tidak mengembalikan 206 Partial Content (HTTP ${resp.code})")
+                                }
+                                val contentType = body.contentType()?.toString().orEmpty()
+                                if (contentType.contains("text/html", ignoreCase = true)) {
+                                    throw IllegalStateException("Respons chunk berupa HTML, bukan APK.")
+                                }
+
+                                BufferedInputStream(body.byteStream(), DOWNLOAD_BUFFER_BYTES).use { input ->
+                                    RandomAccessFile(targetFile, "rw").use { raf ->
+                                        raf.seek(currentOffset)
+                                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                                        while (currentOffset <= chunk.end) {
+                                            val bytesRead = input.read(buffer)
+                                            if (bytesRead == -1) break
+                                            val remaining = (chunk.end - currentOffset + 1L).toInt().coerceAtLeast(0)
+                                            val toWrite = minOf(bytesRead, remaining)
+                                            if (toWrite <= 0) break
+                                            raf.write(buffer, 0, toWrite)
+                                            currentOffset += toWrite
+                                            totalDownloaded.addAndGet(toWrite.toLong())
+                                            publishProgress()
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (currentOffset <= chunk.end) {
+                                throw IllegalStateException("Stream chunk #${chunk.index} terputus lebih awal.")
+                            }
+                        } catch (e: Exception) {
+                            attempt++
+                            if (attempt > MAX_CHUNK_RETRIES) {
+                                throw e
+                            }
+                            delay(250L * attempt)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        publishProgress(force = true)
+        return targetFile.exists() && targetFile.length() == totalBytes
+    }
+
+    private fun downloadSingleStreamBuffered(
+        url: String,
+        targetFile: File,
+        fallbackExpectedSize: Long,
+        release: GitHubReleaseInfo
+    ): Long? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "EcoTobacco-Android")
+            .header("Accept-Encoding", "identity")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            val body = response.body
+            if (!response.isSuccessful || body == null) {
+                _updateState.value = InAppUpdateState.Error("Gagal mengunduh APK (HTTP ${response.code})", release = release)
+                return null
+            }
+
+            val contentType = body.contentType()?.toString().orEmpty()
+            if (contentType.contains("text/html", ignoreCase = true)) {
+                _updateState.value = InAppUpdateState.Error(
+                    "URL unduhan mengembalikan halaman HTML, bukan file APK.",
+                    release = release
+                )
+                return null
+            }
+
+            val totalBytes = if (body.contentLength() > 0L) body.contentLength() else fallbackExpectedSize
+            var downloadedBytes = 0L
+            var lastEmitTime = System.currentTimeMillis()
+            var lastEmitBytes = 0L
+            var currentSpeed = 0L
+
+            BufferedInputStream(body.byteStream(), DOWNLOAD_BUFFER_BYTES).use { inputStream ->
+                BufferedOutputStream(FileOutputStream(targetFile), DOWNLOAD_BUFFER_BYTES).use { outputStream ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    var bytesRead: Int
+
+                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                        outputStream.write(buffer, 0, bytesRead)
+                        downloadedBytes += bytesRead
+
+                        val now = System.currentTimeMillis()
+                        val elapsed = now - lastEmitTime
+                        if (elapsed >= PROGRESS_EMIT_INTERVAL_MS) {
+                            val instantSpeed = ((downloadedBytes - lastEmitBytes) * 1000L) / elapsed.coerceAtLeast(1L)
+                            currentSpeed = if (currentSpeed <= 0L) instantSpeed else ((currentSpeed * 6L + instantSpeed * 4L) / 10L)
+                            lastEmitTime = now
+                            lastEmitBytes = downloadedBytes
+                            val percent = if (totalBytes > 0L) ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+                            _updateState.value = InAppUpdateState.Downloading(
+                                progressPercent = percent,
+                                bytesDownloaded = downloadedBytes,
+                                totalBytes = totalBytes,
+                                speedBytesPerSec = currentSpeed,
+                                release = release
+                            )
+                        }
+                    }
+                    outputStream.flush()
+                }
+            }
+            return totalBytes
+        }
+    }
+
+    private fun verifyValidApkFile(file: File, expectedBytes: Long): Boolean {
+        if (!file.exists() || file.length() < 4L) return false
+        if (expectedBytes > 0L && file.length() != expectedBytes) return false
+        return try {
+            val header = ByteArray(4)
+            FileInputStream(file).use { input ->
+                val read = input.read(header)
+                read == 4 && isApkZipHeader(header)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
-     * Download file APK langsung di dalam aplikasi dengan progress bar, persentase, dan kecepatan unduh.
+     * Download file APK langsung di dalam aplikasi dengan unduhan paralel multi-chunk (HTTP Range),
+     * buffer I/O 128 KB, auto-retry per potongan, dan fallback single-stream otomatis.
      */
     suspend fun downloadUpdateInApp(release: GitHubReleaseInfo): File? {
         if (!release.hasDirectApk || release.downloadUrl.isBlank()) {
@@ -785,83 +1131,57 @@ class GitHubUpdateManager(private val context: Context) {
                     targetFile.delete()
                 }
 
-                val request = Request.Builder()
-                    .url(release.downloadUrl)
-                    .header("User-Agent", "EcoTobacco-Android")
-                    .build()
+                val probe = probeDownloadTarget(release.downloadUrl, release.apkSize)
+                var expectedTotalBytes = probe?.totalBytes ?: release.apkSize
+                var downloadedSuccessfully = false
 
-                client.newCall(request).execute().use { response ->
-                    val body = response.body
-                    if (!response.isSuccessful || body == null) {
-                        _updateState.value = InAppUpdateState.Error("Gagal mengunduh APK (HTTP ${response.code})", release = release)
-                        return@withContext null
-                    }
-
-                    val contentType = body.contentType()?.toString().orEmpty()
-                    if (contentType.contains("text/html", ignoreCase = true)) {
-                        _updateState.value = InAppUpdateState.Error(
-                            "URL unduhan mengembalikan halaman HTML, bukan file APK.",
+                if (probe != null && probe.supportsRanges && probe.totalBytes >= MIN_PARALLEL_DOWNLOAD_BYTES) {
+                    try {
+                        downloadedSuccessfully = downloadParallelMultiChunk(
+                            url = probe.resolvedUrl,
+                            targetFile = targetFile,
+                            totalBytes = probe.totalBytes,
                             release = release
                         )
-                        return@withContext null
-                    }
-
-                    val totalBytes = if (body.contentLength() > 0) body.contentLength() else release.apkSize
-                    var downloadedBytes = 0L
-                    var lastEmitTime = System.currentTimeMillis()
-                    var lastEmitBytes = 0L
-                    var currentSpeed = 0L
-
-                    body.byteStream().use { inputStream ->
-                        FileOutputStream(targetFile).use { outputStream ->
-                            val buffer = ByteArray(16384)
-                            var bytesRead: Int
-                            var lastPercent = -1
-
-                            while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                                outputStream.write(buffer, 0, bytesRead)
-                                downloadedBytes += bytesRead
-
-                                val now = System.currentTimeMillis()
-                                val elapsed = now - lastEmitTime
-                                val percent = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                                if (percent != lastPercent || elapsed >= 300L) {
-                                    if (elapsed >= 300L) {
-                                        currentSpeed = ((downloadedBytes - lastEmitBytes) * 1000L) / elapsed.coerceAtLeast(1L)
-                                        lastEmitTime = now
-                                        lastEmitBytes = downloadedBytes
-                                    }
-                                    lastPercent = percent
-                                    _updateState.value = InAppUpdateState.Downloading(
-                                        progressPercent = percent,
-                                        bytesDownloaded = downloadedBytes,
-                                        totalBytes = totalBytes,
-                                        speedBytesPerSec = currentSpeed,
-                                        release = release
-                                    )
-                                }
-                            }
-                            outputStream.flush()
+                    } catch (e: Exception) {
+                        Log.w("GitHubUpdateManager", "Parallel download fallback to single-stream: ${e.message}")
+                        if (targetFile.exists()) {
+                            targetFile.delete()
                         }
+                        downloadedSuccessfully = false
                     }
+                }
 
-                    if (!targetFile.exists() || targetFile.length() == 0L) {
-                        targetFile.delete()
-                        _updateState.value = InAppUpdateState.Error("File APK hasil unduhan kosong atau gagal disimpan.", release = release)
-                        return@withContext null
-                    }
+                if (!downloadedSuccessfully) {
+                    val singleTotal = downloadSingleStreamBuffered(
+                        url = probe?.resolvedUrl ?: release.downloadUrl,
+                        targetFile = targetFile,
+                        fallbackExpectedSize = expectedTotalBytes,
+                        release = release
+                    ) ?: return@withContext null
+                    expectedTotalBytes = singleTotal
+                }
 
-                    prefs.edit().putString(PREF_PENDING_APK_PATH, targetFile.absolutePath).apply()
-                    _updateState.value = InAppUpdateState.Downloading(
-                        progressPercent = 100,
-                        bytesDownloaded = targetFile.length(),
-                        totalBytes = totalBytes.coerceAtLeast(targetFile.length()),
-                        speedBytesPerSec = currentSpeed,
+                if (!verifyValidApkFile(targetFile, expectedTotalBytes)) {
+                    if (targetFile.exists()) targetFile.delete()
+                    _updateState.value = InAppUpdateState.Error(
+                        "File APK hasil unduhan tidak lengkap atau korup. Silakan coba unduh lagi.",
                         release = release
                     )
-                    _updateState.value = InAppUpdateState.ReadyToInstall(targetFile, release)
-                    return@withContext targetFile
+                    return@withContext null
                 }
+
+                prefs.edit().putString(PREF_PENDING_APK_PATH, targetFile.absolutePath).apply()
+                val finalSize = targetFile.length()
+                _updateState.value = InAppUpdateState.Downloading(
+                    progressPercent = 100,
+                    bytesDownloaded = finalSize,
+                    totalBytes = expectedTotalBytes.coerceAtLeast(finalSize),
+                    speedBytesPerSec = 0L,
+                    release = release
+                )
+                _updateState.value = InAppUpdateState.ReadyToInstall(targetFile, release)
+                return@withContext targetFile
             } catch (e: Exception) {
                 Log.e("GitHubUpdateManager", "Error downloading APK update", e)
                 targetFile?.let { if (it.exists()) it.delete() }

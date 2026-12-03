@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -120,14 +121,14 @@ enum class SettingsCategory(
         tag = "settings_cat_backup"
     ),
     DATA_WIDGET(
-        shortLabel = "Data & Widget",
+        shortLabel = "Data",
         title = "Data & Widget",
         subtitle = "Rekap default & widget beranda",
         icon = Icons.Default.Widgets,
         tag = "settings_cat_data"
     ),
     UPDATE_ABOUT(
-        shortLabel = "Pembaruan",
+        shortLabel = "Update",
         title = "Pembaruan & Info",
         subtitle = "Rilis GitHub, What's New & reset",
         icon = Icons.Default.SystemUpdate,
@@ -355,13 +356,18 @@ fun SettingsScreen(
             label = "settings_category_transition"
         ) { category ->
             val scrollState = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 720.dp)
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
+                ) {
                 when (category) {
                     SettingsCategory.HUB -> {
                         SettingsHubView(
@@ -468,6 +474,7 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                     )
                 }
+            }
             }
         }
     }
@@ -847,7 +854,7 @@ private fun SettingsHubView(
 
                     Surface(
                         modifier = Modifier
-                            .weight(0.85f)
+                            .weight(1f)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(onClick = onQuickCheckUpdate)
@@ -886,7 +893,7 @@ private fun SettingsHubView(
     PremiumSettingSection(title = "Tampilan & Gaya") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ModernCategoryHubCard(
-                title = "Tema & Kustomisasi UI",
+                title = "Tema & Tampilan",
                 subtitle = "Mode $themeModeLabel • Teks ${(fontSizeScale * 100).toInt()}% • Warna & Matrix",
                 icon = Icons.Default.Palette,
                 accentColor = MaterialTheme.colorScheme.primary,
@@ -901,7 +908,7 @@ private fun SettingsHubView(
             )
 
             ModernCategoryHubCard(
-                title = "Tampilan Data & Widget",
+                title = "Data & Widget",
                 subtitle = "Periode default Rekap Kulakan & Widget beranda",
                 icon = Icons.Default.Widgets,
                 accentColor = MaterialTheme.colorScheme.tertiary,
@@ -915,7 +922,7 @@ private fun SettingsHubView(
     // Group 2: Backup & Penyimpanan
     PremiumSettingSection(title = "Backup & Penyimpanan") {
         ModernCategoryHubCard(
-            title = "Backup, Cloud & File JSON",
+            title = "Backup & Cloud",
             subtitle = "Cadangan otomatis: $backupTimeLabel • Ekspor & pulihkan data",
             icon = Icons.Default.CloudSync,
             accentColor = MaterialTheme.colorScheme.secondary,
@@ -928,7 +935,7 @@ private fun SettingsHubView(
     // Group 3: Pembaruan & Keamanan
     PremiumSettingSection(title = "Sistem, Update & Keamanan") {
         ModernCategoryHubCard(
-            title = "Pembaruan, Tentang & Reset",
+            title = "Pembaruan & Reset Data",
             subtitle = "What's New, cek update GitHub & zona reset data",
             icon = Icons.Default.SystemUpdate,
             accentColor = MaterialTheme.colorScheme.primary,

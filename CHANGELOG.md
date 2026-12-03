@@ -1,5 +1,14 @@
 # Changelog Eco Tobacco
 
+## v5.4 (Build 26) — 03 Des 2026
+**Percepatan Unduhan Update GitHub (Multi-Chunk Paralel & IPv4-First)**
+
+### What's New
+- **Unduhan Paralel Multi-Bagian (*Multi-Chunk HTTP Range*)**: Pengunduhan APK pembaruan dari GitHub kini memecah file menjadi hingga 4 koneksi TCP HTTP/1.1 paralel secara bersamaan untuk menembus batasan kecepatan per-koneksi pada server CDN GitHub, lengkap dengan penyangga I/O 128 KB dan *auto-retry* per bagian bila sinyal terputus.
+- **Prioritas Rute IPv4 & Pengecekan Web Paralel**: DNS otomatis memprioritaskan IPv4 agar koneksi awal ke CDN GitHub tidak tersendat pada jaringan seluler, pengecekan rilis cadangan berjalan paralel dua kali lebih cepat, serta integritas header APK terverifikasi otomatis sebelum instalasi dimulai.
+
+---
+
 ## v5.3 (Build 25) — 03 Des 2026
 **Penyatuan Pipeline Scanner Nota Tunggal**
 

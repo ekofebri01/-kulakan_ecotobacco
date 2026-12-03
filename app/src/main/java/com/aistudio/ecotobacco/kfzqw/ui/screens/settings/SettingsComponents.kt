@@ -92,58 +92,59 @@ fun ModernCategoryHubCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp.scaled,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (!badgeText.isNullOrBlank()) {
-                        Surface(
-                            shape = CircleShape,
-                            color = accentColor.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = badgeText,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor,
-                                fontSize = 10.sp.scaled,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.5.sp.scaled,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp.scaled,
+                    fontSize = 12.5.sp.scaled,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-
-            if (colorDots.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                    colorDots.forEach { dot ->
-                        Box(
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clip(CircleShape)
-                                .background(dot)
-                        )
+                if (!badgeText.isNullOrBlank() || colorDots.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (!badgeText.isNullOrBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = accentColor.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    fontSize = 10.5.sp.scaled,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.5.dp),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (colorDots.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                                colorDots.forEach { dot ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(CircleShape)
+                                            .background(dot)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -151,7 +152,7 @@ fun ModernCategoryHubCard(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(30.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
