@@ -42,7 +42,6 @@ import com.aistudio.ecotobacco.kfzqw.data.remote.GitHubReleaseInfo
 import com.aistudio.ecotobacco.kfzqw.data.remote.InAppUpdateState
 import com.aistudio.ecotobacco.kfzqw.data.repository.TobaccoRepository
 import com.aistudio.ecotobacco.kfzqw.utils.AppLogger
-import com.aistudio.ecotobacco.kfzqw.utils.LocalScanner
 import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedItem
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
@@ -1647,18 +1646,6 @@ class TobaccoViewModel(
 
     fun parsePrice(input: String): Double = input.replace(",", ".").toDoubleOrNull() ?: 0.0
 
-    fun scanReceiptBitmap(bitmap: android.graphics.Bitmap, onSuccess: (List<ScannedItem>) -> Unit, onError: (String) -> Unit) {
-        com.aistudio.ecotobacco.kfzqw.scanner.ReceiptScannerManager.scanReceipt(
-            bitmap = bitmap,
-            onSuccess = { items ->
-                onSuccess(items)
-            },
-            onError = { e ->
-                onError(e.localizedMessage ?: "Gagal memindai nota")
-            }
-        )
-    }
-
     fun addScannedTransactions(items: List<ScannedItem>, supplier: String, date: Long? = null) = viewModelScope.launch(Dispatchers.IO) {
         val now = date ?: System.currentTimeMillis()
         val allProducts = repository.getAllProductsDirect()
@@ -1697,27 +1684,6 @@ class TobaccoViewModel(
         }
         repository.insertTransactions(transactions)
         triggerAutoSync(forceOverwriteRemote = true)
-    }
-
-    @JvmName("addLegacyScannedTransactions")
-    fun addScannedTransactions(
-        items: List<com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner.ScannedItem>,
-        supplier: String,
-        date: Long? = null
-    ) {
-        val converted = items.map { item ->
-            ScannedItem(
-                name = item.name,
-                quantity = item.quantity,
-                unit = if (item.unit.isNotBlank() && !item.unit.equals("unit", ignoreCase = true)) item.unit else "pcs",
-                unitPrice = item.price,
-                totalPrice = item.price * item.quantity,
-                needsReview = item.needsReview,
-                reviewReason = item.reviewReason,
-                confidence = item.confidence / 100f
-            )
-        }
-        addScannedTransactions(converted, supplier, date)
     }
 
     fun importProductsFromCsv(context: Context, uri: Uri) = viewModelScope.launch(Dispatchers.IO) {

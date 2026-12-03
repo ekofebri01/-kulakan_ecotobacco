@@ -145,7 +145,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementItemEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementPlanWithItems
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.ui.theme.LocalUiConfig
 import com.aistudio.ecotobacco.kfzqw.ui.theme.scaled
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
@@ -164,7 +164,7 @@ enum class ProcurementExportType {
 fun AddEditPlanDialog(
     viewModel: TobaccoViewModel,
     planToEdit: ProcurementPlanWithItems? = null,
-    initialScannedResult: LocalScanner.ScannedResult? = null,
+    initialScannedResult: ScannedReceiptResult? = null,
     onDismiss: () -> Unit,
     onConfirm: (Long, String, List<ProcurementItemEntity>) -> Unit
 ) {

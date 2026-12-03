@@ -214,7 +214,7 @@ object ReceiptParser {
     // ---------- 3. Parse Lengkap + Validasi Matematis ----------
 
     /**
-     * API utama yang dipakai ReceiptScannerManager & ViewModel (mengembalikan List<ScannedItem>).
+     * API utama yang dipakai ReceiptScannerManager & test (mengembalikan List<ScannedItem>).
      */
     fun parse(result: OcrResult): List<ScannedItem> {
         return parseInternal(result.lines).scannedItems
@@ -227,12 +227,19 @@ object ReceiptParser {
         return parseInternal(lines).parsedReceipt
     }
 
-    private data class CombinedParseOutput(
+    /**
+     * Single-pass API yang mengembalikan daftar ScannedItem sekaligus ParsedReceipt dalam satu kali proses.
+     */
+    fun parseWithDetails(lines: List<OcrLine>): ReceiptParseOutcome {
+        return parseInternal(lines)
+    }
+
+    data class ReceiptParseOutcome(
         val scannedItems: List<ScannedItem>,
         val parsedReceipt: ParsedReceipt
     )
 
-    private fun parseInternal(lines: List<OcrLine>): CombinedParseOutput {
+    private fun parseInternal(lines: List<OcrLine>): ReceiptParseOutcome {
         val rows = groupLinesIntoRows(lines)
         val scannedItems = mutableListOf<ScannedItem>()
         val receiptItems = mutableListOf<ReceiptItem>()
@@ -392,7 +399,7 @@ object ReceiptParser {
             issues = issues
         )
 
-        return CombinedParseOutput(
+        return ReceiptParseOutcome(
             scannedItems = scannedItems,
             parsedReceipt = parsedReceipt
         )

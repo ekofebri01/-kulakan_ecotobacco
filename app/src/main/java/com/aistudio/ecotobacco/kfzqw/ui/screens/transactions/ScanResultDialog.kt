@@ -84,7 +84,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedItem
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.scanner.parser.ProductFuzzyMatcher
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -99,19 +100,19 @@ private fun findMatchingProduct(name: String, products: List<ProductEntity>): Pr
 
 private data class ScannedItemState(
     val id: Int,
-    val item: LocalScanner.ScannedItem,
+    val item: ScannedItem,
     val isSelected: Boolean
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScanResultDialog(
-    scannedResult: LocalScanner.ScannedResult,
+    scannedResult: ScannedReceiptResult,
     productMasterList: List<ProductEntity> = emptyList(),
     availableUnits: List<String> = emptyList(),
     showDebugOption: Boolean = false,
     onShowDebug: () -> Unit = {},
-    onConfirm: (List<LocalScanner.ScannedItem>, String, Long) -> Unit,
+    onConfirm: (List<ScannedItem>, String, Long) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -392,7 +393,7 @@ fun ScanResultDialog(
                             val id = nextId
                             val newItem = ScannedItemState(
                                 id = id,
-                                item = LocalScanner.ScannedItem(name = "", price = 0.0, quantity = 1.0, unit = "pcs"),
+                                item = ScannedItem(name = "", quantity = 1.0, unit = "pcs", unitPrice = 0.0, totalPrice = 0.0),
                                 isSelected = true
                             )
                             itemStates = itemStates + newItem
@@ -520,7 +521,8 @@ fun ScanResultDialog(
                                                                         newList[index] = state.copy(
                                                                             item = item.copy(
                                                                                 name = product.name,
-                                                                                price = product.price,
+                                                                                unitPrice = product.price,
+                                                                                totalPrice = product.price * item.quantity,
                                                                                 unit = product.unit.ifBlank { "pcs" }
                                                                             )
                                                                         )
@@ -564,7 +566,12 @@ fun ScanResultDialog(
                                                         val sanitizedQty = newQty.replace(",", ".")
                                                         val doubleVal = sanitizedQty.toDoubleOrNull() ?: 0.0
                                                         val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(item = item.copy(quantity = doubleVal))
+                                                        newList[index] = state.copy(
+                                                            item = item.copy(
+                                                                quantity = doubleVal,
+                                                                totalPrice = item.price * doubleVal
+                                                            )
+                                                        )
                                                         itemStates = newList
                                                     },
                                                     label = { Text("Qty") },
@@ -589,8 +596,14 @@ fun ScanResultDialog(
                                                 OutlinedTextField(
                                                     value = if (item.price % 1.0 == 0.0) item.price.toInt().toString() else item.price.toString(),
                                                     onValueChange = { newPrice ->
+                                                        val newUnitPrice = newPrice.toDoubleOrNull() ?: 0.0
                                                         val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(item = item.copy(price = newPrice.toDoubleOrNull() ?: 0.0))
+                                                        newList[index] = state.copy(
+                                                            item = item.copy(
+                                                                unitPrice = newUnitPrice,
+                                                                totalPrice = newUnitPrice * item.quantity
+                                                            )
+                                                        )
                                                         itemStates = newList
                                                     },
                                                     label = { Text("Harga") },

@@ -1,5 +1,14 @@
 # Changelog Eco Tobacco
 
+## v5.3 (Build 25) — 03 Des 2026
+**Penyatuan Pipeline Scanner Nota Tunggal**
+
+### What's New
+- **Satu Mesin Scanner Nota Terpadu**: Menyatukan seluruh jalur pemindaian kamera dan galeri melalui `ReceiptScannerManager` dan `OcrEngine` serta menghapus duplikasi scanner lama (`LocalScanner` dan `OcrHelper`) agar kamera dan galeri memakai pra-pemrosesan gambar, dual-pass OCR, dan parser nota terbaru secara konsisten.
+- **Pemrosesan Tunggal Lebih Efisien**: Parsing teks nota kini dijalankan dalam satu kali proses terpadu tanpa pengulangan ganda, menggunakan satu model data hasil scan (`ScannedReceiptResult`) di seluruh layar Input Kulakan dan Rencana Kulakan.
+
+---
+
 ## v5.2 (Build 24) — 03 Des 2026
 **Peningkatan Akurasi Scanner Nota Offline (Anti Coretan, Struk Miring, & Fuzzy DB)**
 

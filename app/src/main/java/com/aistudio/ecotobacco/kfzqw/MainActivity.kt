@@ -45,7 +45,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.ecotobacco.kfzqw.data.local.TobaccoDatabase
 import com.aistudio.ecotobacco.kfzqw.data.repository.TobaccoRepository
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.ui.Routes
 import com.aistudio.ecotobacco.kfzqw.ui.components.InAppUpdateHost
 import com.aistudio.ecotobacco.kfzqw.ui.components.WhatsNewChangelogDialog
@@ -151,7 +151,7 @@ fun AppNavigation(
     }
     var isSettingsOpen by remember { mutableStateOf(initialRoute == Routes.SETTINGS) }
     var reportFilter by remember { mutableStateOf<String?>(null) }
-    var scannedResult by remember { mutableStateOf<LocalScanner.ScannedResult?>(null) }
+    var scannedResult by remember { mutableStateOf<ScannedReceiptResult?>(null) }
     var previousRoute by remember { mutableStateOf(Routes.HOME) }
 
     val defaultReportFilter by viewModel.defaultReportFilter.collectAsStateWithLifecycle()

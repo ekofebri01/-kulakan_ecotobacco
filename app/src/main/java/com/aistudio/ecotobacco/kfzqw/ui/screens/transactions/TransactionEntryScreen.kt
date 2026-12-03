@@ -99,7 +99,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.ReceiptScannerManager
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.ui.components.UnitManagementDialog
 import com.aistudio.ecotobacco.kfzqw.ui.theme.LocalUiConfig
 import com.aistudio.ecotobacco.kfzqw.ui.theme.scaled
@@ -123,7 +124,7 @@ data class ManualCartItem(
 @Composable
 fun TransactionEntryScreen(
     viewModel: TobaccoViewModel,
-    scannedResult: LocalScanner.ScannedResult? = null,
+    scannedResult: ScannedReceiptResult? = null,
     onNavigateToScanner: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -157,7 +158,7 @@ fun TransactionEntryScreen(
     var customUnit by remember { mutableStateOf("") }
     var showUnitManagement by remember { mutableStateOf(false) }
 
-    var scannedItemsPreview by remember { mutableStateOf<LocalScanner.ScannedResult?>(null) }
+    var scannedItemsPreview by remember { mutableStateOf<ScannedReceiptResult?>(null) }
     var latestScannerReport by remember { mutableStateOf<String?>(null) }
     var showScannerDebug by remember { mutableStateOf(false) }
     var isCameraDebugEnabled by rememberSaveable { mutableStateOf(false) }
@@ -212,7 +213,7 @@ fun TransactionEntryScreen(
         if (uri != null) {
             isGalleryScanning = true
             coroutineScope.launch {
-                val result = LocalScanner.scanReceipt(context, uri)
+                val result = ReceiptScannerManager.scanReceipt(context, uri)
                 isGalleryScanning = false
                 scannedItemsPreview = result
                 latestScannerReport = result.parsingReport

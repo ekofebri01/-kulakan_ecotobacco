@@ -46,14 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementItemEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementPlanWithItems
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProcurementPlanningScreen(
     viewModel: TobaccoViewModel,
-    scannedResult: LocalScanner.ScannedResult? = null,
+    scannedResult: ScannedReceiptResult? = null,
     onNavigateBack: () -> Unit
 ) {
     val plans by viewModel.procurementPlans.collectAsStateWithLifecycle()

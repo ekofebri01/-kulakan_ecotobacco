@@ -1,7 +1,9 @@
 package com.aistudio.ecotobacco.kfzqw.scanner.model
 
+import java.io.Serializable
+
 /**
- * Model Data Hasil Pemindaian Nota/Struk
+ * Model Data Tunggal Hasil Pemindaian Nota/Struk
  */
 data class ScannedItem(
     val name: String,
@@ -12,8 +14,7 @@ data class ScannedItem(
     val needsReview: Boolean = false,
     val reviewReason: String? = null,
     val confidence: Float = 1.0f
-) {
-    // Legacy compatibility property
+) : Serializable {
     val price: Double
         get() = if (unitPrice > 0) unitPrice else (totalPrice / if (quantity > 0) quantity else 1.0)
 }

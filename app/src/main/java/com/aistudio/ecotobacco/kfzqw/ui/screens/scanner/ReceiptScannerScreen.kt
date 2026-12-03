@@ -74,7 +74,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.aistudio.ecotobacco.kfzqw.data.utils.LocalScanner
+import com.aistudio.ecotobacco.kfzqw.scanner.ReceiptScannerManager
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions.RESULT_FORMAT_JPEG
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
@@ -85,7 +86,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun ReceiptScannerScreen(
     onNavigateBack: () -> Unit,
-    onScanComplete: (LocalScanner.ScannedResult) -> Unit
+    onScanComplete: (ScannedReceiptResult) -> Unit
 ) {
     val context = LocalContext.current
 
@@ -166,7 +167,7 @@ fun ReceiptScannerScreen(
         isScanning = true
         scanStatusMessage = "Membaca Teks Nota..."
         delay(200)
-        val result = LocalScanner.scanReceipt(context, uri)
+        val result = ReceiptScannerManager.scanReceipt(context, uri)
         scanStatusMessage = "Menyesuaikan Data Produk..."
         delay(250)
         isScanning = false
