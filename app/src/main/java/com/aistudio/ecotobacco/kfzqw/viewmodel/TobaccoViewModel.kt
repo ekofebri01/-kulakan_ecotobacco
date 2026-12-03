@@ -2604,7 +2604,10 @@ class TobaccoViewModel(
 
     fun forceSyncNow(onProgress: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         AppLogger.d("Sync", "forceSyncNow clicked")
-        withContext(Dispatchers.Main) { onProgress("Memulai sinkronisasi Cloud & pembuatan backup...") }
+        withContext(Dispatchers.Main) {
+            _syncStatus.value = SyncStatus.SYNCING
+            onProgress("Memulai sinkronisasi Cloud & pembuatan backup...")
+        }
         var hasSynced = false
 
         // 1. Sync & Backup ke Cloud Firestore
@@ -2652,6 +2655,7 @@ class TobaccoViewModel(
         fetchDriveBackupFiles()
 
         withContext(Dispatchers.Main) {
+            _syncStatus.value = if (hasSynced || syncHelper.isConnected) SyncStatus.SYNCED else SyncStatus.DISCONNECTED
             if (hasSynced) {
                 onProgress("Sinkronisasi Cloud Berhasil & Backup Siap! ✅")
             } else {

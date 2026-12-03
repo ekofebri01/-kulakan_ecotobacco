@@ -57,7 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -386,7 +385,6 @@ fun SettingsScreen(
                                             Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                         }
                                     }
-                                    viewModel.syncFirestore()
                                 } else {
                                     activeCategory = SettingsCategory.BACKUP
                                 }
@@ -443,6 +441,7 @@ fun SettingsScreen(
                         UpdateAndAboutSection(
                             currentGitHubRepo = currentGitHubRepo,
                             isAutoCheckUpdateEnabled = isAutoCheckUpdateEnabled,
+                            onToggleAutoCheckUpdate = { viewModel.setAutoCheckUpdateEnabled(it) },
                             onOpenWhatsNew = { showWhatsNew = true },
                             onCheckUpdate = {
                                 viewModel.checkForGitHubUpdate(currentVersion = Routes.APP_VERSION, silent = false)
@@ -504,19 +503,8 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Auto-cek saat aplikasi dibuka", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = isAutoCheckUpdateEnabled,
-                            onCheckedChange = { viewModel.setAutoCheckUpdateEnabled(it) }
-                        )
-                    }
                     Text(
-                        "File installer APK yang telah diunduh akan otomatis dibersihkan setelah dipasang.",
+                        "File installer APK yang telah diunduh otomatis dibersihkan setelah dipasang.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )

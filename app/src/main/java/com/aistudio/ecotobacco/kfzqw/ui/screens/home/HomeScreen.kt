@@ -687,7 +687,6 @@ fun HomeScreen(
                                                 Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                        viewModel.syncFirestore()
                                     },
                                     enabled = !isSyncingActive,
                                     modifier = Modifier

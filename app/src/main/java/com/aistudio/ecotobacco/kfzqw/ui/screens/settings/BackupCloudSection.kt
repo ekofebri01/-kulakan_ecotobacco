@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.sp
 import com.aistudio.ecotobacco.kfzqw.data.remote.AutoBackupInfo
 import com.aistudio.ecotobacco.kfzqw.data.remote.DriveBackupFile
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncStatus
-import com.aistudio.ecotobacco.kfzqw.ui.components.CloudSyncStatusBanner
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import com.google.firebase.auth.FirebaseUser
 import java.text.SimpleDateFormat
@@ -100,13 +99,7 @@ fun BackupCloudSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         PremiumSettingSection(title = "Cloud Sync & Snapshot") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CloudSyncStatusBanner(
-                    viewModel = viewModel,
-                    onNavigateToSettings = null
-                )
-
-                Card(
+            Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -154,6 +147,18 @@ fun BackupCloudSection(
                                     color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (isConnected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Text(
+                                    text = if (isConnected) "Terhubung" else "Offline",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
                         }
@@ -245,7 +250,6 @@ fun BackupCloudSection(
                                                 Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                        viewModel.syncFirestore()
                                     },
                                     enabled = !isSyncingActive,
                                     shape = RoundedCornerShape(10.dp),
@@ -289,7 +293,6 @@ fun BackupCloudSection(
                         }
                     }
                 }
-            }
         }
 
         PremiumSettingSection(title = "Cadangan Lokal & File JSON") {

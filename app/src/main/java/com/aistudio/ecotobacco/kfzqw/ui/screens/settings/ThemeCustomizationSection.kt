@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -73,10 +71,11 @@ import com.aistudio.ecotobacco.kfzqw.ui.theme.LocalUiConfig
 import com.aistudio.ecotobacco.kfzqw.ui.theme.scaled
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 
-private data class ThemePreset(
+private data class UnifiedThemeOption(
     val id: String,
     val name: String,
     val mode: String,
+    val icon: ImageVector,
     val accent: Int,
     val background: Int,
     val text: Int,
@@ -86,11 +85,38 @@ private data class ThemePreset(
     val previewAccent: Color
 )
 
-private val CURATED_PRESETS = listOf(
-    ThemePreset(
-        id = "eco_default",
-        name = "Eco Default",
+private val UNIFIED_THEME_OPTIONS = listOf(
+    UnifiedThemeOption(
+        id = "system_auto",
+        name = "Otomatis",
+        mode = "SYSTEM",
+        icon = Icons.Default.SettingsSuggest,
+        accent = 0xFF10B981.toInt(),
+        background = 0,
+        text = 0,
+        cornerRadius = 16,
+        matrix = false,
+        previewBg = Color(0xFF1F2937),
+        previewAccent = Color(0xFF10B981)
+    ),
+    UnifiedThemeOption(
+        id = "light_clean",
+        name = "Terang",
+        mode = "LIGHT",
+        icon = Icons.Default.LightMode,
+        accent = 0xFF10B981.toInt(),
+        background = 0,
+        text = 0,
+        cornerRadius = 16,
+        matrix = false,
+        previewBg = Color(0xFFF9F8F4),
+        previewAccent = Color(0xFF10B981)
+    ),
+    UnifiedThemeOption(
+        id = "eco_dark",
+        name = "Gelap",
         mode = "DARK",
+        icon = Icons.Default.DarkMode,
         accent = 0xFF34D399.toInt(),
         background = 0,
         text = 0,
@@ -99,34 +125,11 @@ private val CURATED_PRESETS = listOf(
         previewBg = Color(0xFF0B0F0D),
         previewAccent = Color(0xFF34D399)
     ),
-    ThemePreset(
-        id = "amber_klasik",
-        name = "Amber Tembakau",
-        mode = "LIGHT",
-        accent = 0xFF8D4E17.toInt(),
-        background = 0xFFFFFBF8.toInt(),
-        text = 0xFF201A17.toInt(),
-        cornerRadius = 16,
-        matrix = true,
-        previewBg = Color(0xFFFFF3E6),
-        previewAccent = Color(0xFF8D4E17)
-    ),
-    ThemePreset(
-        id = "cyber_neon",
-        name = "Cyber Neon",
-        mode = "CYBER",
-        accent = 0xFF06B6D4.toInt(),
-        background = 0xFF0F172A.toInt(),
-        text = 0xFFF8FAFC.toInt(),
-        cornerRadius = 14,
-        matrix = true,
-        previewBg = Color(0xFF0F172A),
-        previewAccent = Color(0xFF06B6D4)
-    ),
-    ThemePreset(
+    UnifiedThemeOption(
         id = "oled_dark",
         name = "OLED Hitam",
         mode = "AMOLED",
+        icon = Icons.Default.Brightness2,
         accent = 0xFF34D399.toInt(),
         background = 0xFF000000.toInt(),
         text = 0xFFF8FAFC.toInt(),
@@ -135,10 +138,37 @@ private val CURATED_PRESETS = listOf(
         previewBg = Color(0xFF000000),
         previewAccent = Color(0xFF34D399)
     ),
-    ThemePreset(
+    UnifiedThemeOption(
+        id = "cyber_neon",
+        name = "Cyber Neon",
+        mode = "CYBER",
+        icon = Icons.Default.Bolt,
+        accent = 0xFF06B6D4.toInt(),
+        background = 0xFF0F172A.toInt(),
+        text = 0xFFF8FAFC.toInt(),
+        cornerRadius = 14,
+        matrix = true,
+        previewBg = Color(0xFF0F172A),
+        previewAccent = Color(0xFF06B6D4)
+    ),
+    UnifiedThemeOption(
+        id = "amber_klasik",
+        name = "Amber",
+        mode = "LIGHT",
+        icon = Icons.Default.Eco,
+        accent = 0xFF8D4E17.toInt(),
+        background = 0xFFFFFBF8.toInt(),
+        text = 0xFF201A17.toInt(),
+        cornerRadius = 16,
+        matrix = true,
+        previewBg = Color(0xFFFFF3E6),
+        previewAccent = Color(0xFF8D4E17)
+    ),
+    UnifiedThemeOption(
         id = "samudra",
-        name = "Samudra Biru",
+        name = "Samudra",
         mode = "DARK",
+        icon = Icons.Default.Palette,
         accent = 0xFF38BDF8.toInt(),
         background = 0xFF0B132B.toInt(),
         text = 0xFFF1F5F9.toInt(),
@@ -147,10 +177,11 @@ private val CURATED_PRESETS = listOf(
         previewBg = Color(0xFF0B132B),
         previewAccent = Color(0xFF38BDF8)
     ),
-    ThemePreset(
+    UnifiedThemeOption(
         id = "royal_ungu",
         name = "Royal Ungu",
         mode = "DARK",
+        icon = Icons.Default.AutoAwesome,
         accent = 0xFFA855F7.toInt(),
         background = 0xFF1A1025.toInt(),
         text = 0xFFF5F3FF.toInt(),
@@ -159,10 +190,11 @@ private val CURATED_PRESETS = listOf(
         previewBg = Color(0xFF1A1025),
         previewAccent = Color(0xFFA855F7)
     ),
-    ThemePreset(
+    UnifiedThemeOption(
         id = "mawar_senja",
         name = "Mawar Senja",
         mode = "LIGHT",
+        icon = Icons.Default.ColorLens,
         accent = 0xFFE11D48.toInt(),
         background = 0xFFFFF5F7.toInt(),
         text = 0xFF3B0D16.toInt(),
@@ -285,131 +317,87 @@ fun ThemeCustomizationStudio(viewModel: TobaccoViewModel) {
             }
         }
 
-        // 2. PRESET TEMA SIAP PAKAI
+        // 2. MODE & PRESET TEMA TERPADU (SATU PEMILIH TANPA DOBEL)
         Text(
-            "Preset Tema Cepat",
+            "Mode & Preset Tema",
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp.scaled
         )
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 2.dp)
-        ) {
-            items(CURATED_PRESETS, key = { it.id }) { preset ->
-                val isCurrent = themeMode == preset.mode &&
-                    customColor == preset.accent &&
-                    customBackgroundColor == preset.background
-                Surface(
-                    modifier = Modifier
-                        .width(106.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            viewModel.applyThemePreset(
-                                mode = preset.mode,
-                                accentColor = preset.accent,
-                                backgroundColor = preset.background,
-                                textColor = preset.text,
-                                cornerRadiusDp = preset.cornerRadius,
-                                matrixEnabled = preset.matrix
-                            )
-                            Toast.makeText(context, "Tema '${preset.name}' diterapkan", Toast.LENGTH_SHORT).show()
-                        },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(
-                        if (isCurrent) 2.dp else 1.dp,
-                        if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                    )
+        val exactMatchId = UNIFIED_THEME_OPTIONS.firstOrNull { opt ->
+            themeMode.equals(opt.mode, ignoreCase = true) &&
+                customColor == opt.accent &&
+                customBackgroundColor == opt.background
+        }?.id
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            UNIFIED_THEME_OPTIONS.chunked(3).forEach { rowOptions ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(preset.previewBg)
-                                .border(2.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(preset.previewAccent)
-                            )
+                    for (option in rowOptions) {
+                        val isSelected = if (exactMatchId != null) {
+                            exactMatchId == option.id
+                        } else {
+                            themeMode.equals(option.mode, ignoreCase = true) &&
+                                option.background == 0
                         }
-                        Text(
-                            text = preset.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-
-        // 3. MODE TAMPILAN (5 PILIHAN TERMASUK CYBER & AMOLED)
-        Text(
-            "Mode Dasar Tampilan",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp.scaled
-        )
-        val modes = listOf(
-            Triple("SYSTEM", "Otomatis", Icons.Default.SettingsSuggest),
-            Triple("LIGHT", "Terang", Icons.Default.LightMode),
-            Triple("DARK", "Gelap", Icons.Default.DarkMode),
-            Triple("CYBER", "Cyber", Icons.Default.Bolt),
-            Triple("AMOLED", "OLED", Icons.Default.Brightness2)
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            modes.chunked(3).forEach { rowModes ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((modeKey, label, icon) in rowModes) {
-                        val isSelected = themeMode.equals(modeKey, ignoreCase = true)
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { viewModel.setThemeMode(modeKey) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    viewModel.applyThemePreset(
+                                        mode = option.mode,
+                                        accentColor = option.accent,
+                                        backgroundColor = option.background,
+                                        textColor = option.text,
+                                        cornerRadiusDp = option.cornerRadius,
+                                        matrixEnabled = option.matrix
+                                    )
+                                    Toast.makeText(context, "Tema '${option.name}' diterapkan", Toast.LENGTH_SHORT).show()
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
                             border = BorderStroke(
-                                if (isSelected) 1.5.dp else 1.dp,
+                                if (isSelected) 1.8.dp else 1.dp,
                                 if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                             )
                         ) {
                             Column(
-                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp),
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    icon,
-                                    label,
-                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(option.previewBg)
+                                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = option.icon,
+                                        contentDescription = null,
+                                        tint = option.previewAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
-                                    label,
+                                    text = option.name,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = 10.sp.scaled,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    fontSize = 11.sp.scaled,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
                     }
-                    repeat(3 - rowModes.size) {
+                    repeat(3 - rowOptions.size) {
                         Spacer(modifier = Modifier.weight(1f))
                     }
                 }
