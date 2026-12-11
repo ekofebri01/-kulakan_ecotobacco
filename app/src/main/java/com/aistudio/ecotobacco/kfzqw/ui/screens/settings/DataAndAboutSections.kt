@@ -1,8 +1,5 @@
 package com.aistudio.ecotobacco.kfzqw.ui.screens.settings
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -15,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
@@ -24,7 +20,6 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.aistudio.ecotobacco.kfzqw.ui.Routes
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
-import com.aistudio.ecotobacco.kfzqw.widget.TobaccoAppWidgetProvider
 
 @Composable
 fun DataAndWidgetSection(viewModel: TobaccoViewModel) {
@@ -154,37 +148,7 @@ fun DataAndWidgetSection(viewModel: TobaccoViewModel) {
             }
         }
 
-        PremiumSettingSection(title = "Widget Layar Utama") {
-            PremiumCardGroup {
-                PremiumSettingItem(
-                    title = "Pasang Widget ke Layar Utama",
-                    subtitle = "Pantau ringkasan stok & akses cepat dari home screen HP",
-                    icon = Icons.Default.Widgets,
-                    trailingBadge = "Pin",
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            val appWidgetManager = context.getSystemService(AppWidgetManager::class.java)
-                            val myProvider = ComponentName(context, TobaccoAppWidgetProvider::class.java)
-                            if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
-                                appWidgetManager.requestPinAppWidget(myProvider, null, null)
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "Tekan lama area kosong layar utama HP Anda > pilih Widget",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "Tekan lama area kosong layar utama HP Anda > pilih Widget",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                )
-            }
-        }
+        WidgetEditorSection(viewModel = viewModel)
     }
 }
 

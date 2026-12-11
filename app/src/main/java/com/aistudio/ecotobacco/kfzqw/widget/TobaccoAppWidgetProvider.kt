@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import android.view.View
 import android.widget.RemoteViews
 import com.aistudio.ecotobacco.kfzqw.MainActivity
 import com.aistudio.ecotobacco.kfzqw.R
@@ -20,7 +21,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -76,8 +76,10 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int
     ) {
         try {
-            // Commit immediate initial layout with default/placeholder values
-            val initialViews = createResponsiveRemoteViews(context, appWidgetManager, appWidgetId, null)
+            val config = WidgetDisplayConfigStore.load(context)
+
+            // Commit immediate initial layout with current config
+            val initialViews = createResponsiveRemoteViews(context, appWidgetManager, appWidgetId, null, config)
             appWidgetManager.updateAppWidget(appWidgetId, initialViews)
 
             // Asynchronously fetch live data and update metrics
@@ -85,22 +87,17 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
                 try {
                     val dao = TobaccoDatabase.getDatabase(context).tobaccoDao()
                     val products = dao.getAllProductsDirect()
-                    val transactions = dao.getAllTransactionsDirect().filter { !it.isDeleted }
+                    val transactions = dao.getAllTransactionsDirect()
                     val plans = dao.getAllProcurementPlansDirect()
 
-                    // Calculate this month's procurement / transactions
-                    val calendar = Calendar.getInstance()
-                    val currentMonth = calendar.get(Calendar.MONTH)
-                    val currentYear = calendar.get(Calendar.YEAR)
+                    val filteredTx = WidgetMetricsCalculator.filterTransactionsByPeriod(
+                        transactions = transactions,
+                        period = config.kulakanPeriod
+                    )
 
-                    val thisMonthTx = transactions.filter { tx ->
-                        calendar.timeInMillis = tx.date
-                        calendar.get(Calendar.MONTH) == currentMonth && calendar.get(Calendar.YEAR) == currentYear
-                    }
-
-                    val totalKulakanAmount = thisMonthTx.sumOf { it.total }
-                    val totalKulakanCount = thisMonthTx.size
-                    val totalKulakanQty = thisMonthTx.sumOf { it.quantity }
+                    val totalKulakanAmount = filteredTx.sumOf { it.total }
+                    val totalKulakanCount = filteredTx.size
+                    val totalKulakanQty = filteredTx.sumOf { it.quantity }
 
                     val activePlansCount = plans.size
                     val pendingItemsCount = plans.sumOf { plan -> plan.items.count { !it.isBought } }
@@ -119,7 +116,7 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
                         lastUpdateTime = lastUpdateTime
                     )
 
-                    val updatedViews = createResponsiveRemoteViews(context, appWidgetManager, appWidgetId, data)
+                    val updatedViews = createResponsiveRemoteViews(context, appWidgetManager, appWidgetId, data, config)
                     appWidgetManager.updateAppWidget(appWidgetId, updatedViews)
                 } catch (e: Exception) {
                     e.printStackTrace()
@@ -134,19 +131,18 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
         context: Context,
         appWidgetManager: AppWidgetManager,
         appWidgetId: Int,
-        data: WidgetData?
+        data: WidgetData?,
+        config: WidgetDisplayConfig
     ): RemoteViews {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Android 12+ responsive multi-size layout mapping
             val viewMapping = mapOf(
-                SizeF(70f, 60f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_tiny, data),
-                SizeF(110f, 40f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_compact, data),
-                SizeF(110f, 90f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_medium, data),
-                SizeF(200f, 90f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_dashboard, data)
+                SizeF(70f, 60f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_tiny, data, config),
+                SizeF(110f, 40f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_compact, data, config),
+                SizeF(110f, 90f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_medium, data, config),
+                SizeF(200f, 90f) to buildRemoteViewsForLayout(context, R.layout.widget_tobacco_dashboard, data, config)
             )
             RemoteViews(viewMapping)
         } else {
-            // Backward compatibility: select best layout based on current widget options
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) ?: 0
             val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT) ?: 0
@@ -156,14 +152,15 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
                 minWidth < 200 || minHeight < 140 -> R.layout.widget_tobacco_medium
                 else -> R.layout.widget_tobacco_dashboard
             }
-            buildRemoteViewsForLayout(context, layoutId, data)
+            buildRemoteViewsForLayout(context, layoutId, data, config)
         }
     }
 
     private fun buildRemoteViewsForLayout(
         context: Context,
         layoutId: Int,
-        data: WidgetData?
+        data: WidgetData?,
+        config: WidgetDisplayConfig
     ): RemoteViews {
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -172,50 +169,126 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
         }
 
         val views = RemoteViews(context.packageName, layoutId)
+        val isDashboard = layoutId == R.layout.widget_tobacco_dashboard
+        val isMedium = layoutId == R.layout.widget_tobacco_medium
+        val isCompact = layoutId == R.layout.widget_tobacco_compact
+        val isTiny = layoutId == R.layout.widget_tobacco_tiny
 
-        // 1. Month Badge (Compact format for small/medium to prevent wrapping)
-        val monthFormat = if (layoutId == R.layout.widget_tobacco_dashboard) {
-            SimpleDateFormat("MMMM yyyy", Locale("id", "ID"))
-        } else {
-            SimpleDateFormat("MMM yyyy", Locale("id", "ID"))
+        // 1. Header Brand Title & Period Badge
+        views.setTextViewText(
+            R.id.widget_tv_brand,
+            if (isDashboard || isMedium) config.resolvedFullTitle() else config.resolvedCompactTitle()
+        )
+        views.setTextViewText(
+            R.id.widget_tv_month_badge,
+            WidgetMetricsCalculator.formatPeriodBadge(config.kulakanPeriod, isFullWidth = isDashboard)
+        )
+        views.setTextViewText(
+            R.id.widget_tv_kulakan_label,
+            if (isDashboard || isMedium) {
+                config.kulakanPeriod.widgetLabel
+            } else {
+                when (config.kulakanPeriod) {
+                    WidgetKulakanPeriod.TODAY -> "HARI INI"
+                    WidgetKulakanPeriod.WEEK -> "7 HARI"
+                    WidgetKulakanPeriod.MONTH -> "KULAKAN"
+                    WidgetKulakanPeriod.ALL_TIME -> "TOTAL"
+                }
+            }
+        )
+
+        // 2. Apply User Display Preferences Safely per Layout
+        views.setViewVisibility(R.id.btn_widget_refresh, if (config.showRefreshButton) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.widget_tv_kulakan_stats, if (config.showKulakanStats) View.VISIBLE else View.GONE)
+
+        views.setViewVisibility(R.id.card_widget_hero, if (config.showKulakanCard) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.btn_widget_input_kulakan, if (config.showInputButton) View.VISIBLE else View.GONE)
+        views.setViewVisibility(R.id.btn_widget_bikin_rencana, if (config.showPlanButton) View.VISIBLE else View.GONE)
+        views.setViewVisibility(
+            R.id.widget_actions_spacer,
+            if (config.showInputButton && config.showPlanButton) View.VISIBLE else View.GONE
+        )
+        views.setViewVisibility(
+            R.id.widget_actions_row,
+            if (config.hasAnyActionButton()) View.VISIBLE else View.GONE
+        )
+
+        when {
+            isDashboard || isMedium -> {
+                views.setViewVisibility(
+                    R.id.widget_tv_month_badge,
+                    if (config.showTimestampAndBadge) View.VISIBLE else View.GONE
+                )
+                if (isDashboard) {
+                    views.setViewVisibility(
+                        R.id.widget_tv_last_update,
+                        if (config.showTimestampAndBadge) View.VISIBLE else View.GONE
+                    )
+                }
+
+                views.setViewVisibility(R.id.card_widget_plans, if (config.showPlansCard) View.VISIBLE else View.GONE)
+                views.setViewVisibility(R.id.card_widget_stock, if (config.showStockCard) View.VISIBLE else View.GONE)
+                views.setViewVisibility(
+                    R.id.widget_secondary_spacer,
+                    if (config.showPlansCard && config.showStockCard) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_secondary_col,
+                    if (config.hasSecondaryCards()) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_grid_spacer,
+                    if (config.showKulakanCard && config.hasSecondaryCards()) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_content_grid,
+                    if (config.hasAnyMetricCard()) View.VISIBLE else View.GONE
+                )
+            }
+            isCompact -> {
+                views.setViewVisibility(R.id.card_widget_plans, if (config.showPlansCard) View.VISIBLE else View.GONE)
+                views.setViewVisibility(
+                    R.id.widget_grid_spacer,
+                    if (config.showKulakanCard && config.showPlansCard) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_content_grid,
+                    if (config.showKulakanCard || config.showPlansCard) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_right_cluster,
+                    if (config.hasAnyActionButton() || config.showRefreshButton) View.VISIBLE else View.GONE
+                )
+            }
+            isTiny -> {
+                // Keep tiny compatibility stubs permanently GONE
+            }
         }
-        views.setTextViewText(R.id.widget_tv_month_badge, monthFormat.format(Date()))
 
-        // Button Action 1: + Input Kulakan (QuickKulakanActivity floating dialog)
+        // 3. Action Click PendingIntents
         val quickKulakanIntent = Intent(context, QuickKulakanActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        val quickKulakanPendingIntent = PendingIntent.getActivity(
-            context,
-            REQ_QUICK_KULAKAN,
-            quickKulakanIntent,
-            flags
+        views.setOnClickPendingIntent(
+            R.id.btn_widget_input_kulakan,
+            PendingIntent.getActivity(context, REQ_QUICK_KULAKAN, quickKulakanIntent, flags)
         )
-        views.setOnClickPendingIntent(R.id.btn_widget_input_kulakan, quickKulakanPendingIntent)
 
-        // Button Action 2: Bikin Rencana (QuickPlanActivity floating dialog)
         val quickPlanIntent = Intent(context, QuickPlanActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        val quickPlanPendingIntent = PendingIntent.getActivity(
-            context,
-            REQ_QUICK_PLAN,
-            quickPlanIntent,
-            flags
+        views.setOnClickPendingIntent(
+            R.id.btn_widget_bikin_rencana,
+            PendingIntent.getActivity(context, REQ_QUICK_PLAN, quickPlanIntent, flags)
         )
-        views.setOnClickPendingIntent(R.id.btn_widget_bikin_rencana, quickPlanPendingIntent)
 
-        // Refresh Button Action
         val refreshIntent = Intent(context, TobaccoAppWidgetProvider::class.java).apply {
             action = ACTION_REFRESH_WIDGET
         }
-        val refreshPendingIntent = PendingIntent.getBroadcast(
-            context,
-            REQ_REFRESH,
-            refreshIntent,
-            flags
+        views.setOnClickPendingIntent(
+            R.id.btn_widget_refresh,
+            PendingIntent.getBroadcast(context, REQ_REFRESH, refreshIntent, flags)
         )
-        views.setOnClickPendingIntent(R.id.btn_widget_refresh, refreshPendingIntent)
 
         // Navigation actions
         views.setOnClickPendingIntent(
@@ -235,7 +308,7 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
             createNavPendingIntent(context, Routes.HOME, REQ_NAV_HOME, flags)
         )
 
-        // Populate dynamic data if available
+        // 4. Populate Dynamic Metrics
         if (data != null) {
             views.setTextViewText(
                 R.id.widget_tv_total_kulakan_amount,
@@ -263,7 +336,7 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_tv_active_plans, "${data.activePlansCount} Rencana")
             views.setTextViewText(
                 R.id.widget_tv_plan_items,
-                if (layoutId == R.layout.widget_tobacco_medium || layoutId == R.layout.widget_tobacco_compact) {
+                if (isMedium || isCompact) {
                     if (data.pendingItemsCount > 0) "${data.pendingItemsCount} Belum Beli" else "Selesai"
                 } else {
                     if (data.pendingItemsCount > 0) "${data.pendingItemsCount} Item Belum Beli" else "Semua Terbeli"

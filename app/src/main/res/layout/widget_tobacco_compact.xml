@@ -25,9 +25,13 @@
             android:src="@drawable/ic_widget_inventory" />
 
         <TextView
+            android:id="@+id/widget_tv_brand"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="4dp"
+            android:ellipsize="end"
+            android:maxEms="6"
+            android:maxLines="1"
             android:singleLine="true"
             android:text="ECO"
             android:textColor="#F59E0B"
@@ -37,6 +41,7 @@
 
     <!-- Center Section: Balanced Kulakan & Rencana Side-by-Side Cards -->
     <LinearLayout
+        android:id="@+id/widget_content_grid"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
@@ -63,6 +68,7 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/widget_tv_kulakan_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
@@ -99,12 +105,16 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <FrameLayout
+            android:id="@+id/widget_grid_spacer"
+            android:layout_width="4dp"
+            android:layout_height="1dp" />
+
         <!-- Card 2: Rencana (Clickable to Plans) -->
         <LinearLayout
             android:id="@+id/card_widget_plans"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
             android:layout_weight="1.0"
             android:background="@drawable/widget_card_bg"
             android:gravity="center_vertical"
@@ -153,69 +163,82 @@
 
     <!-- Mini Right: Quick Action Buttons Side-by-Side + Refresh -->
     <LinearLayout
+        android:id="@+id/widget_right_cluster"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="5dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- Quick Kulakan -->
         <LinearLayout
-            android:id="@+id/btn_widget_input_kulakan"
+            android:id="@+id/widget_actions_row"
             android:layout_width="wrap_content"
-            android:layout_height="26dp"
-            android:background="@drawable/widget_btn_kulakan_bg"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingHorizontal="6dp">
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <ImageView
-                android:layout_width="11dp"
-                android:layout_height="11dp"
-                android:contentDescription="Input"
-                android:src="@drawable/ic_widget_add" />
-
-            <TextView
+            <!-- Quick Kulakan -->
+            <LinearLayout
+                android:id="@+id/btn_widget_input_kulakan"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="3dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="+Input"
-                android:textColor="#064E3B"
-                android:textSize="10sp"
-                android:textStyle="bold" />
-        </LinearLayout>
+                android:layout_height="26dp"
+                android:background="@drawable/widget_btn_kulakan_bg"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
 
-        <!-- Quick Plan -->
-        <LinearLayout
-            android:id="@+id/btn_widget_bikin_rencana"
-            android:layout_width="wrap_content"
-            android:layout_height="26dp"
-            android:layout_marginStart="3dp"
-            android:background="@drawable/widget_btn_plan_bg"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingHorizontal="6dp">
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:contentDescription="Input"
+                    android:src="@drawable/ic_widget_add" />
 
-            <ImageView
-                android:layout_width="11dp"
-                android:layout_height="11dp"
-                android:contentDescription="Plan"
-                android:src="@drawable/ic_widget_plan" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="+Input"
+                    android:textColor="#064E3B"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
-            <TextView
+            <FrameLayout
+                android:id="@+id/widget_actions_spacer"
+                android:layout_width="3dp"
+                android:layout_height="1dp" />
+
+            <!-- Quick Plan -->
+            <LinearLayout
+                android:id="@+id/btn_widget_bikin_rencana"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="3dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="+Plan"
-                android:textColor="#FFFFFF"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:layout_height="26dp"
+                android:background="@drawable/widget_btn_plan_bg"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingHorizontal="6dp">
+
+                <ImageView
+                    android:layout_width="11dp"
+                    android:layout_height="11dp"
+                    android:contentDescription="Plan"
+                    android:src="@drawable/ic_widget_plan" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="3dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="+Plan"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Refresh Button -->

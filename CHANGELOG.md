@@ -1,5 +1,14 @@
 # Changelog Eco Tobacco
 
+## v5.5 (Build 27) — 11 Des 2026
+**Kustomisasi Widget Layar Utama & Penyempurnaan Pengaturan Tanpa Duplikasi**
+
+### What's New
+- **Editor & Pratinjau Langsung Widget**: Kini bisa mengedit tampilan widget layar utama lewat **Pengaturan > Data & Widget**—mulai dari mengubah nama toko di widget, memilih periode nominal kulakan (*Hari Ini*, *Minggu Ini*, *Bulan Ini*, atau *Semua*), memilih preset tata letak cepat, hingga menampilkan atau menyembunyikan kartu kulakan, detail transaksi/kg, rencana, katalog stok, tombol aksi cepat, badge periode, dan tombol segarkan.
+- **Layar Pengaturan Penuh & Tanpa Fitur Ganda**: Tampilan Pengaturan kini dibuka penuh dari tepi ke tepi dengan tata letak kartu rapi tanpa judul terpotong, menyatukan *Preset Tema Cepat* dan *Mode Dasar Tampilan* ke dalam satu panel **Mode & Preset Tema**, serta menghilangkan banner status dan sinkronisasi cloud ganda.
+
+---
+
 ## v5.4 (Build 26) — 03 Des 2026
 **Percepatan Unduhan Update GitHub (Multi-Chunk Paralel & IPv4-First)**
 

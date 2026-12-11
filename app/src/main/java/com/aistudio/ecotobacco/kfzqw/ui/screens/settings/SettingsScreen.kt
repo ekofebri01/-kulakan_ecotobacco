@@ -897,7 +897,7 @@ private fun SettingsHubView(
 
             ModernCategoryHubCard(
                 title = "Data & Widget",
-                subtitle = "Periode default Rekap Kulakan & Widget beranda",
+                subtitle = "Periode rekap & edit tampilan widget layar utama",
                 icon = Icons.Default.Widgets,
                 accentColor = MaterialTheme.colorScheme.tertiary,
                 badgeText = defaultReportFilter,

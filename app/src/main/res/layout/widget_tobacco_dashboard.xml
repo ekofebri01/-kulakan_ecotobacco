@@ -22,6 +22,7 @@
             android:src="@drawable/ic_widget_inventory" />
 
         <TextView
+            android:id="@+id/widget_tv_brand"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
@@ -58,7 +59,6 @@
             android:id="@+id/widget_tv_last_update"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="6dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:singleLine="true"
@@ -70,6 +70,7 @@
             android:id="@+id/btn_widget_refresh"
             android:layout_width="22dp"
             android:layout_height="22dp"
+            android:layout_marginStart="6dp"
             android:background="@drawable/widget_btn_bg"
             android:contentDescription="Segarkan Data"
             android:padding="4dp"
@@ -78,15 +79,15 @@
 
     <!-- Dynamic Dashboard Content (Proportional Two-Column Split Grid) -->
     <LinearLayout
+        android:id="@+id/widget_content_grid"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:layout_marginTop="6dp"
-        android:layout_marginBottom="6dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
 
-        <!-- Column 1 (Left): Kulakan Bulan Ini (Balanced weight: 1.15) -->
+        <!-- Column 1 (Left): Kulakan (Balanced weight: 1.15) -->
         <LinearLayout
             android:id="@+id/card_widget_hero"
             android:layout_width="0dp"
@@ -111,6 +112,7 @@
                     android:src="@drawable/ic_widget_cart" />
 
                 <TextView
+                    android:id="@+id/widget_tv_kulakan_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="5dp"
@@ -149,11 +151,16 @@
                 android:textSize="10sp" />
         </LinearLayout>
 
+        <FrameLayout
+            android:id="@+id/widget_grid_spacer"
+            android:layout_width="6dp"
+            android:layout_height="1dp" />
+
         <!-- Column 2 (Right): Rencana & Stok Stacked Cards (Balanced weight: 1.0) -->
         <LinearLayout
+            android:id="@+id/widget_secondary_col"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
             android:layout_weight="1.0"
             android:orientation="vertical">
 
@@ -219,12 +226,16 @@
                     android:textSize="9sp" />
             </LinearLayout>
 
+            <FrameLayout
+                android:id="@+id/widget_secondary_spacer"
+                android:layout_width="1dp"
+                android:layout_height="4dp" />
+
             <!-- Card: Stok Produk -->
             <LinearLayout
                 android:id="@+id/card_widget_stock"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_marginTop="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/widget_card_bg"
                 android:gravity="center_vertical"
@@ -275,8 +286,10 @@
 
     <!-- ACTION BUTTONS ROW (Proportional Full-Width Buttons) -->
     <LinearLayout
+        android:id="@+id/widget_actions_row"
         android:layout_width="match_parent"
         android:layout_height="32dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal">
 
         <!-- Button 1: Input Kulakan -->
@@ -284,7 +297,6 @@
             android:id="@+id/btn_widget_input_kulakan"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="3dp"
             android:layout_weight="1"
             android:background="@drawable/widget_btn_kulakan_bg"
             android:gravity="center"
@@ -310,12 +322,16 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <FrameLayout
+            android:id="@+id/widget_actions_spacer"
+            android:layout_width="6dp"
+            android:layout_height="1dp" />
+
         <!-- Button 2: Bikin Rencana -->
         <LinearLayout
             android:id="@+id/btn_widget_bikin_rencana"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="3dp"
             android:layout_weight="1"
             android:background="@drawable/widget_btn_plan_bg"
             android:gravity="center"

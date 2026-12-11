@@ -189,6 +189,27 @@ class TobaccoViewModel(
         appPrefs.edit { putString("default_report_filter", normalized) }
     }
 
+    private val _widgetDisplayConfig = MutableStateFlow(
+        com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.load(getApplication())
+    )
+    val widgetDisplayConfig: StateFlow<com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfig> =
+        _widgetDisplayConfig.asStateFlow()
+
+    fun updateWidgetDisplayConfig(
+        transform: (com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfig) -> com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfig
+    ) {
+        val updated = transform(_widgetDisplayConfig.value)
+        _widgetDisplayConfig.value = updated
+        com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.save(getApplication(), updated)
+        notifyWidgetUpdate()
+    }
+
+    fun resetWidgetDisplayConfig() {
+        val resetConfig = com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.reset(getApplication())
+        _widgetDisplayConfig.value = resetConfig
+        notifyWidgetUpdate()
+    }
+
     companion object {
         val REPORT_FILTER_OPTIONS = listOf("Harian", "Mingguan", "Bulanan", "Tahunan", "All Time")
 
