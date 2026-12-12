@@ -77,13 +77,25 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          APP_ID=$(grep -m 1 'applicationId\s*=\s*' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          APP_ID=$(grep -m 1 'applicationId\s*=\s*' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/' || true)
+          TARGET_FILE="app/google-services.json"
+
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            if [ -n "$APP_ID" ] && ! printf '%s\n' "$GOOGLE_SERVICES_JSON" | grep -q "\"$APP_ID\""; then
-              echo "::warning::Secret GOOGLE_SERVICES_JSON masih memakai package lama (tidak memuat $APP_ID). Memakai app/google-services.json terbaru dari repository."
+            if [ -n "$APP_ID" ] && printf '%s\n' "$GOOGLE_SERVICES_JSON" | grep -q "\"$APP_ID\""; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$TARGET_FILE"
+              echo "Berhasil memulihkan $TARGET_FILE dari Secret GOOGLE_SERVICES_JSON untuk $APP_ID."
+            elif [ -f "$TARGET_FILE" ] && { [ -z "$APP_ID" ] || grep -q "\"$APP_ID\"" "$TARGET_FILE"; }; then
+              echo "::warning::Secret GOOGLE_SERVICES_JSON masih memakai package lama (tidak memuat $APP_ID). Memakai $TARGET_FILE terbaru dari repository."
             else
-              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "::error::Secret GOOGLE_SERVICES_JSON masih memakai App ID lama (tidak memuat $APP_ID) dan $TARGET_FILE tidak tersedia di repository. Silakan perbarui secret GOOGLE_SERVICES_JSON di GitHub Settings dengan JSON untuk $APP_ID."
+              exit 1
             fi
+          elif [ ! -f "$TARGET_FILE" ]; then
+            echo "::error::File $TARGET_FILE tidak ditemukan dan Secret GOOGLE_SERVICES_JSON belum diisi."
+            exit 1
+          elif [ -n "$APP_ID" ] && ! grep -q "\"$APP_ID\"" "$TARGET_FILE"; then
+            echo "::error::$TARGET_FILE di repository tidak memuat $APP_ID dan Secret GOOGLE_SERVICES_JSON kosong."
+            exit 1
           fi
 
       - name: Build Release APK
