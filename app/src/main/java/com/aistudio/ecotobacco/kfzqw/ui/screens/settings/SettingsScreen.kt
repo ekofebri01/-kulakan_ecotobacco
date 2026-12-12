@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -78,13 +80,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncStatus
 import com.aistudio.ecotobacco.kfzqw.ui.Routes
+import com.aistudio.ecotobacco.kfzqw.ui.components.KeyboardSafeModal
 import com.aistudio.ecotobacco.kfzqw.ui.components.WhatsNewChangelogDialog
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.LocalUiConfig
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import java.text.SimpleDateFormat
@@ -194,7 +200,7 @@ fun SettingsScreen(
         }
     }
 
-    BackHandler(enabled = isOpen && activeCategory != SettingsCategory.HUB) {
+    BackHandler(enabled = isOpen && activeCategory != SettingsCategory.HUB && !showRepoSettingsDialog && !showEmailLoginDialog) {
         activeCategory = SettingsCategory.HUB
     }
 
@@ -210,6 +216,7 @@ fun SettingsScreen(
         "Belum terhubung ke Cloud"
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -363,6 +370,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 720.dp)
+                        .imePadding()
                         .verticalScroll(scrollState)
                         .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp)
@@ -486,48 +494,66 @@ fun SettingsScreen(
     }
 
     if (showRepoSettingsDialog) {
-        AlertDialog(
-            onDismissRequest = { showRepoSettingsDialog = false },
-            title = { Text("Pengaturan GitHub Update", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Masukkan target GitHub repository untuk auto-check rilis terbaru (format: owner/repo):",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    OutlinedTextField(
-                        value = repoSettingInput,
-                        onValueChange = { repoSettingInput = it },
-                        label = { Text("Repository Target") },
-                        placeholder = { Text("ekofebri01/-kulakan_ecotobacco") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "File installer APK yang telah diunduh otomatis dibersihkan setelah dipasang.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
+        KeyboardSafeModal(
+            onDismiss = { showRepoSettingsDialog = false },
+            maxWidth = 480.dp,
+            shape = RoundedCornerShape(28.dp),
+            header = {
+                Text(
+                    "Pengaturan GitHub Update",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold
+                )
             },
-            confirmButton = {
-                Button(onClick = {
-                    if (repoSettingInput.isNotBlank()) {
-                        viewModel.setGitHubRepo(repoSettingInput)
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showRepoSettingsDialog = false }) {
+                        Text("Batal")
                     }
-                    showRepoSettingsDialog = false
-                    Toast.makeText(context, "Target repository disimpan.", Toast.LENGTH_SHORT).show()
-                }) {
-                    Text("Simpan")
+                    Button(onClick = {
+                        if (repoSettingInput.isNotBlank()) {
+                            viewModel.setGitHubRepo(repoSettingInput)
+                        }
+                        showRepoSettingsDialog = false
+                        Toast.makeText(context, "Target repository disimpan.", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Text("Simpan")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRepoSettingsDialog = false }) {
-                    Text("Batal")
-                }
-            },
-            shape = RoundedCornerShape(28.dp)
-        )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Masukkan target GitHub repository untuk auto-check rilis terbaru (format: owner/repo):",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(
+                    value = repoSettingInput,
+                    onValueChange = { repoSettingInput = it },
+                    label = { Text("Repository Target") },
+                    placeholder = { Text("ekofebri01/-kulakan_ecotobacco") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+                Text(
+                    "File installer APK yang telah diunduh otomatis dibersihkan setelah dipasang.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 
     if (showResetDialog) {
@@ -579,61 +605,88 @@ fun SettingsScreen(
     }
 
     if (showEmailLoginDialog) {
-        AlertDialog(
-            onDismissRequest = { showEmailLoginDialog = false },
-            title = { Text("Masuk dengan Email / Akun Cloud", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        "Masukkan email dan kata sandi Anda untuk menghubungkan cloud storage & sinkronisasi data:",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    OutlinedTextField(
-                        value = emailInput,
-                        onValueChange = { emailInput = it },
-                        label = { Text("Email") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = passwordInput,
-                        onValueChange = { passwordInput = it },
-                        label = { Text("Kata Sandi (Min. 6 Karakter)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+        KeyboardSafeModal(
+            onDismiss = { showEmailLoginDialog = false },
+            maxWidth = 480.dp,
+            shape = RoundedCornerShape(24.dp),
+            header = {
+                Text(
+                    "Masuk dengan Email / Akun Cloud",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (emailInput.isNotBlank() && passwordInput.length >= 6) {
-                            showEmailLoginDialog = false
-                            Toast.makeText(context, "Memproses login...", Toast.LENGTH_SHORT).show()
-                            viewModel.signInWithEmail(emailInput, passwordInput) { success, msg ->
-                                Toast.makeText(
-                                    context,
-                                    msg ?: if (success) "Login Berhasil" else "Login Gagal",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        } else {
-                            Toast.makeText(context, "Masukkan email yang valid & sandi minimal 6 karakter", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp)
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Masuk / Daftar")
+                    TextButton(onClick = { showEmailLoginDialog = false }) {
+                        Text("Batal")
+                    }
+                    Button(
+                        onClick = {
+                            if (emailInput.isNotBlank() && passwordInput.length >= 6) {
+                                showEmailLoginDialog = false
+                                Toast.makeText(context, "Memproses login...", Toast.LENGTH_SHORT).show()
+                                viewModel.signInWithEmail(emailInput, passwordInput) { success, msg ->
+                                    Toast.makeText(
+                                        context,
+                                        msg ?: if (success) "Login Berhasil" else "Login Gagal",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            } else {
+                                Toast.makeText(context, "Masukkan email yang valid & sandi minimal 6 karakter", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Masuk / Daftar")
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEmailLoginDialog = false }) {
-                    Text("Batal")
-                }
-            },
-            shape = RoundedCornerShape(24.dp)
-        )
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "Masukkan email dan kata sandi Anda untuk menghubungkan cloud storage & sinkronisasi data:",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = emailInput,
+                    onValueChange = { emailInput = it },
+                    label = { Text("Email") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it },
+                    label = { Text("Kata Sandi (Min. 6 Karakter)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus()
+                )
+            }
+        }
     }
 
     if (showRestorePicker) {
@@ -683,6 +736,7 @@ fun SettingsScreen(
             shape = RoundedCornerShape(24.dp)
         )
     }
+    } // End root Box
 }
 
 @Composable

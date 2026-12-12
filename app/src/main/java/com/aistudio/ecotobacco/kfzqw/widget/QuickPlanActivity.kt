@@ -16,12 +16,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +50,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,13 +72,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.aistudio.ecotobacco.kfzqw.data.local.TobaccoDatabase
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementItemEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementPlanEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.EcoTobaccoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -92,6 +102,7 @@ class QuickPlanActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
             EcoTobaccoTheme {
@@ -210,8 +221,10 @@ class QuickPlanActivity : ComponentActivity() {
                 ) {
                     Card(
                         modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                             .fillMaxWidth(0.92f)
-                            .padding(vertical = 20.dp)
+                            .padding(vertical = 12.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -220,16 +233,12 @@ class QuickPlanActivity : ComponentActivity() {
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
                         border = BorderStroke(1.5.dp, Color(0xFF38BDF8))
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            // Header
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Pinned Header
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -270,6 +279,17 @@ class QuickPlanActivity : ComponentActivity() {
                                 }
                             }
 
+                            HorizontalDivider(color = Color(0xFF334155))
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+
                             // 1. Supplier / Location
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
@@ -283,7 +303,10 @@ class QuickPlanActivity : ComponentActivity() {
                                     onValueChange = { supplierName = it },
                                     placeholder = { Text("Ketik target supplier / gudang...", color = Color(0xFF64748B)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewOnFocus(),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF38BDF8),
@@ -589,7 +612,10 @@ class QuickPlanActivity : ComponentActivity() {
                                             onValueChange = { itemName = it },
                                             placeholder = { Text("Ketik nama barang...", color = Color(0xFF64748B)) },
                                             singleLine = true,
-                                            modifier = Modifier.fillMaxWidth(),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .bringIntoViewOnFocus(),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFF38BDF8),
@@ -738,8 +764,13 @@ class QuickPlanActivity : ComponentActivity() {
                                                 onValueChange = { targetQtyStr = it },
                                                 placeholder = { Text("0", color = Color(0xFF64748B)) },
                                                 singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                modifier = Modifier.fillMaxWidth(),
+                                                keyboardOptions = KeyboardOptions(
+                                                    keyboardType = KeyboardType.Decimal,
+                                                    imeAction = ImeAction.Next
+                                                ),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .bringIntoViewOnFocus(),
                                                 shape = RoundedCornerShape(12.dp),
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     focusedBorderColor = Color(0xFF38BDF8),
@@ -757,7 +788,10 @@ class QuickPlanActivity : ComponentActivity() {
                                                 onValueChange = { unit = it },
                                                 placeholder = { Text("kg", color = Color(0xFF64748B)) },
                                                 singleLine = true,
-                                                modifier = Modifier.fillMaxWidth(),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .bringIntoViewOnFocus(),
                                                 shape = RoundedCornerShape(12.dp),
                                                 colors = OutlinedTextFieldDefaults.colors(
                                                     focusedBorderColor = Color(0xFF38BDF8),
@@ -777,8 +811,13 @@ class QuickPlanActivity : ComponentActivity() {
                                             onValueChange = { estimatedPriceStr = it },
                                             placeholder = { Text("0", color = Color(0xFF64748B)) },
                                             singleLine = true,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Done
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .bringIntoViewOnFocus(),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFF38BDF8),
@@ -854,12 +893,43 @@ class QuickPlanActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            } // End scrollable body
 
-                            // 4. MAIN ACTION BUTTONS
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            HorizontalDivider(color = Color(0xFF334155))
+
+                            // 4. PINNED FOOTER ACTION BUTTONS
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                if (draftItems.isNotEmpty() || totalPlanEstCost > 0) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "${draftItems.size} Produk dalam Rencana",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF94A3B8)
+                                        )
+                                        if (totalPlanEstCost > 0) {
+                                            Text(
+                                                "Est. ${formatRupiah(totalPlanEstCost)}",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF38BDF8)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                 OutlinedButton(
                                     onClick = {
                                         if (hasChanges) showDiscardConfirm = true else finish()
@@ -953,6 +1023,7 @@ class QuickPlanActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                            } // End pinned footer
                         }
                     }
                 }

@@ -20,8 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -73,14 +77,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.TransactionEntity
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncStatus
+import com.aistudio.ecotobacco.kfzqw.ui.components.KeyboardSafeModal
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -203,6 +212,7 @@ fun ReportsScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -649,127 +659,170 @@ fun ReportsScreen(
     }
 
     if (showBulkSupplierDialog) {
-        AlertDialog(
-            onDismissRequest = { showBulkSupplierDialog = false },
-            title = {
-                Text("Edit Transaksi Massal", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${selectedIds.size} transaksi dipilih")
-                    val savedSuppliers = transactions
-                        .map { it.supplier.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .sorted()
-                    val supplierMatches = savedSuppliers.filter {
-                        bulkSupplier.isNotBlank() && it.contains(bulkSupplier.trim(), ignoreCase = true)
-                    }.take(5)
-
-                    OutlinedTextField(
-                        value = bulkSupplier,
-                        onValueChange = { bulkSupplier = it },
-                        label = { Text("Supplier") },
-                        placeholder = { Text("Ketik atau pilih supplier tersimpan") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
+        val focusManager = LocalFocusManager.current
+        KeyboardSafeModal(
+            onDismiss = { showBulkSupplierDialog = false },
+            header = {
+                Column {
+                    Text(
+                        text = "Edit Transaksi Massal",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (supplierMatches.isNotEmpty()) {
-                        Text(
-                            "Supplier tersimpan:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        supplierMatches.forEach { supplier ->
-                            TextButton(
-                                onClick = { bulkSupplier = supplier },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    supplier,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
-
-                    val savedUnits = (transactions.map { it.unit } + customUnits)
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                        .sorted()
-                    val unitMatches = savedUnits.filter {
-                        bulkUnit.isNotBlank() && it.contains(bulkUnit.trim(), ignoreCase = true)
-                    }.take(5)
-
-                    OutlinedTextField(
-                        value = bulkUnit,
-                        onValueChange = { bulkUnit = it },
-                        label = { Text("Satuan") },
-                        placeholder = { Text("Ketik atau pilih satuan tersimpan") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MaterialTheme.colorScheme.primary
-                        )
+                    Text(
+                        text = "${selectedIds.size} transaksi dipilih",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (unitMatches.isNotEmpty()) {
-                        Text(
-                            "Satuan tersimpan:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        unitMatches.forEach { unit ->
-                            TextButton(
-                                onClick = { bulkUnit = unit },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    unit,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                    }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val cleanBulkUnit = bulkUnit.trim()
-                    if (cleanBulkUnit.isNotBlank()) {
-                        viewModel.addCustomUnit(cleanBulkUnit)
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { showBulkSupplierDialog = false },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                     }
-                    transactions
-                        .filter { selectedIds.contains(it.id) }
-                        .forEach { transaction ->
-                            viewModel.updateTransaction(
-                                transaction.id,
-                                transaction.date,
-                                transaction.productName,
-                                transaction.quantity,
-                                transaction.unitPrice,
-                                bulkSupplier.trim(),
-                                cleanBulkUnit.ifBlank { transaction.unit }
-                            )
-                        }
-                    showBulkSupplierDialog = false
-                    isSelectionMode = false
-                    selectedIds = emptySet()
-                }) {
-                    Text("Simpan", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBulkSupplierDialog = false }) {
-                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        onClick = {
+                            val cleanBulkUnit = bulkUnit.trim()
+                            if (cleanBulkUnit.isNotBlank()) {
+                                viewModel.addCustomUnit(cleanBulkUnit)
+                            }
+                            transactions
+                                .filter { selectedIds.contains(it.id) }
+                                .forEach { transaction ->
+                                    viewModel.updateTransaction(
+                                        transaction.id,
+                                        transaction.date,
+                                        transaction.productName,
+                                        transaction.quantity,
+                                        transaction.unitPrice,
+                                        bulkSupplier.trim(),
+                                        cleanBulkUnit.ifBlank { transaction.unit }
+                                    )
+                                }
+                            showBulkSupplierDialog = false
+                            isSelectionMode = false
+                            selectedIds = emptySet()
+                        },
+                        modifier = Modifier
+                            .weight(1.3f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Simpan", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val savedSuppliers = transactions
+                    .map { it.supplier.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+                val supplierMatches = savedSuppliers.filter {
+                    bulkSupplier.isNotBlank() && it.contains(bulkSupplier.trim(), ignoreCase = true)
+                }.take(5)
+
+                OutlinedTextField(
+                    value = bulkSupplier,
+                    onValueChange = { bulkSupplier = it },
+                    label = { Text("Supplier") },
+                    placeholder = { Text("Ketik atau pilih supplier tersimpan") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                if (supplierMatches.isNotEmpty()) {
+                    Text(
+                        "Supplier tersimpan:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    supplierMatches.forEach { supplier ->
+                        TextButton(
+                            onClick = { bulkSupplier = supplier },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                supplier,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                val savedUnits = (transactions.map { it.unit } + customUnits)
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+                val unitMatches = savedUnits.filter {
+                    bulkUnit.isNotBlank() && it.contains(bulkUnit.trim(), ignoreCase = true)
+                }.take(5)
+
+                OutlinedTextField(
+                    value = bulkUnit,
+                    onValueChange = { bulkUnit = it },
+                    label = { Text("Satuan") },
+                    placeholder = { Text("Ketik atau pilih satuan tersimpan") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bringIntoViewOnFocus(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                if (unitMatches.isNotEmpty()) {
+                    Text(
+                        "Satuan tersimpan:",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    unitMatches.forEach { unit ->
+                        TextButton(
+                            onClick = { bulkUnit = unit },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                unit,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showDefaultFilterDialog) {
@@ -837,5 +890,6 @@ fun ReportsScreen(
             },
             shape = RoundedCornerShape(24.dp)
         )
+    }
     }
 }

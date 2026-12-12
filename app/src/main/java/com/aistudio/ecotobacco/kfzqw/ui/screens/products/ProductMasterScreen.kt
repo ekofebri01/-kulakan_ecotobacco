@@ -178,6 +178,7 @@ fun ProductMasterScreen(
     val needSellPriceCount = products.count { it.sellingPrice <= 0 }
 
     // Ambient Cyber Glow Background
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = CyberBg,
         floatingActionButton = {
@@ -363,6 +364,7 @@ fun ProductMasterScreen(
                 }
             }
         }
+    }
 
         // --- DIALOGS ---
         if (showDialog) {

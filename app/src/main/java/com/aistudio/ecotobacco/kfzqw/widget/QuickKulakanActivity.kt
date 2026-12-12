@@ -15,12 +15,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -40,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,12 +70,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.aistudio.ecotobacco.kfzqw.data.local.TobaccoDatabase
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.TransactionEntity
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.EcoTobaccoTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -85,6 +95,7 @@ class QuickKulakanActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
             EcoTobaccoTheme {
@@ -196,8 +207,10 @@ class QuickKulakanActivity : ComponentActivity() {
                 ) {
                     Card(
                         modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                             .fillMaxWidth(0.92f)
-                            .padding(vertical = 24.dp)
+                            .padding(vertical = 12.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -206,16 +219,12 @@ class QuickKulakanActivity : ComponentActivity() {
                         colors = CardDefaults.cardColors(containerColor = Color(0xFF0F172A)),
                         border = androidx.compose.foundation.BorderStroke(1.5.dp, Color(0xFF10B981))
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            // Header
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            // Pinned Header
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -256,6 +265,17 @@ class QuickKulakanActivity : ComponentActivity() {
                                 }
                             }
 
+                            HorizontalDivider(color = Color(0xFF334155))
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f, fill = false)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+
                             // Product Name
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
@@ -269,7 +289,10 @@ class QuickKulakanActivity : ComponentActivity() {
                                     onValueChange = { productName = it },
                                     placeholder = { Text("Ketik nama produk...", color = Color(0xFF64748B)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewOnFocus(),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF10B981),
@@ -430,8 +453,13 @@ class QuickKulakanActivity : ComponentActivity() {
                                         onValueChange = { quantityStr = it },
                                         placeholder = { Text("0", color = Color(0xFF64748B)) },
                                         singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        keyboardOptions = KeyboardOptions(
+                                            keyboardType = KeyboardType.Decimal,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .bringIntoViewOnFocus(),
                                         shape = RoundedCornerShape(12.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = Color(0xFF10B981),
@@ -449,7 +477,10 @@ class QuickKulakanActivity : ComponentActivity() {
                                         onValueChange = { unit = it },
                                         placeholder = { Text("kg", color = Color(0xFF64748B)) },
                                         singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .bringIntoViewOnFocus(),
                                         shape = RoundedCornerShape(12.dp),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = Color(0xFF10B981),
@@ -469,8 +500,13 @@ class QuickKulakanActivity : ComponentActivity() {
                                     onValueChange = { unitPriceStr = it },
                                     placeholder = { Text("0", color = Color(0xFF64748B)) },
                                     singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewOnFocus(),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF10B981),
@@ -489,7 +525,10 @@ class QuickKulakanActivity : ComponentActivity() {
                                     onValueChange = { supplier = it },
                                     placeholder = { Text("Ketik nama supplier / petani...", color = Color(0xFF64748B)) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewOnFocus(),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = Color(0xFF10B981),
@@ -570,42 +609,52 @@ class QuickKulakanActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            } // End scrollable form body
 
-                            // Realtime Total Banner
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFF1E293B),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
+                            HorizontalDivider(color = Color(0xFF334155))
+
+                            // Pinned Footer: Total Kulakan & Action Buttons
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                // Realtime Total Banner
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF1E293B),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
                                 ) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Default.Payments, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
-                                        Text("Total Kulakan:", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(Icons.Default.Payments, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(20.dp))
+                                            Text("Total Kulakan:", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                                        }
+                                        Text(
+                                            formatRupiah(totalAmount),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF34D399)
+                                        )
                                     }
-                                    Text(
-                                        formatRupiah(totalAmount),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF34D399)
-                                    )
                                 }
-                            }
 
-                            // Actions
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                                // Actions
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
                                 OutlinedButton(
                                     onClick = {
                                         if (hasChanges) showDiscardConfirm = true else finish()
@@ -697,6 +746,7 @@ class QuickKulakanActivity : ComponentActivity() {
                                     Text("Simpan Kulakan", fontWeight = FontWeight.Bold)
                                 }
                             }
+                            } // End pinned footer
                         }
                     }
                 }

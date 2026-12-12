@@ -16,7 +16,7 @@ object FirebaseInit {
                 FirebaseApp.initializeApp(ctx.applicationContext)
             } else {
                 val options = FirebaseOptions.Builder()
-                    .setApplicationId("1:680872469505:android:983bf0e74d3ab7cd998c00")
+                    .setApplicationId("1:680872469505:android:dec070a6c66b2b59998c00")
                     .setApiKey("AIzaSyCfVEKVF9LLUWYxvyr5OKzccq1FJz_4-6I")
                     .setProjectId("project-0be2da66-9971-458e-bfe")
                     .setStorageBucket("project-0be2da66-9971-458e-bfe.firebasestorage.app")

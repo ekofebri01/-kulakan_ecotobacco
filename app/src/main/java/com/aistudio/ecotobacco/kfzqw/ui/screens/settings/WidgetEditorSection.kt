@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
@@ -64,9 +65,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import com.aistudio.ecotobacco.kfzqw.widget.TobaccoAppWidgetProvider
 import com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfig
@@ -212,6 +215,7 @@ fun WidgetEditorSection(viewModel: TobaccoViewModel) {
                                 viewModel.updateWidgetDisplayConfig { it.copy(headerTitle = clipped) }
                             },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             placeholder = { Text(WidgetDisplayConfig.DEFAULT_HEADER_TITLE) },
                             leadingIcon = {
                                 Icon(
@@ -246,6 +250,7 @@ fun WidgetEditorSection(viewModel: TobaccoViewModel) {
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .bringIntoViewOnFocus()
                                 .testTag("widget_title_input")
                         )
                     }

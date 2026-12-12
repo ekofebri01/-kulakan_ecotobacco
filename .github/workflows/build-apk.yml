@@ -77,8 +77,13 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          APP_ID=$(grep -m 1 'applicationId\s*=\s*' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            if [ -n "$APP_ID" ] && ! printf '%s\n' "$GOOGLE_SERVICES_JSON" | grep -q "\"$APP_ID\""; then
+              echo "::warning::Secret GOOGLE_SERVICES_JSON masih memakai package lama (tidak memuat $APP_ID). Memakai app/google-services.json terbaru dari repository."
+            else
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            fi
           fi
 
       - name: Build Release APK

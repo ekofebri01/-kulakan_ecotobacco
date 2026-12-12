@@ -1,32 +1,42 @@
 package com.aistudio.ecotobacco.kfzqw.ui.screens.transactions
 
 import android.app.DatePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -66,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -76,19 +87,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedItem
 import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.scanner.parser.ProductFuzzyMatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -98,6 +113,15 @@ import kotlin.math.abs
 
 private fun findMatchingProduct(name: String, products: List<ProductEntity>): ProductEntity? {
     return ProductFuzzyMatcher.findBestMatch(name, products)?.product
+}
+
+private fun formatEditableNumber(value: Double, allowEmptyZero: Boolean = false): String {
+    if (allowEmptyZero && value <= 0.0) return ""
+    return if (value % 1.0 == 0.0) {
+        value.toLong().toString()
+    } else {
+        value.toString().replace(".", ",")
+    }
 }
 
 private data class ScannedItemState(
@@ -110,7 +134,7 @@ private data class ScannedItemState(
         get() = (item.needsReview || item.isHandwritten) && !isVerified
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ScanResultDialog(
     scannedResult: ScannedReceiptResult,
@@ -122,6 +146,9 @@ fun ScanResultDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
     var editableShopName by remember { mutableStateOf(scannedResult.shopName ?: "") }
     var selectedDate by remember { mutableLongStateOf(scannedResult.date ?: System.currentTimeMillis()) }
     val isDateDetected = scannedResult.date != null
@@ -177,57 +204,94 @@ fun ScanResultDialog(
         itemStates = itemStates.map { if (it.id == targetId) transform(it) else it }
     }
 
+    val reviewCount = itemStates.count { it.needsAttention }
+    val handwrittenCount = itemStates.count { it.item.isHandwritten }
+    val hasBanner = reviewCount > 0 || handwrittenCount > 0
+    val effectiveShowOnlyReview = showOnlyNeedsReview && reviewCount > 0
+    val displayedItems = if (effectiveShowOnlyReview) {
+        itemStates.filter { it.needsAttention }
+    } else {
+        itemStates
+    }
+    val headerItemsCount = 2 + if (hasBanner) 1 else 0
+
+    // Scroll edited card into view whenever editing starts or switches items
+    LaunchedEffect(editingId) {
+        if (editingId != -1) {
+            val idx = displayedItems.indexOfFirst { it.id == editingId }
+            if (idx >= 0) {
+                listState.animateScrollToItem(headerItemsCount + idx)
+            }
+        }
+    }
+
+    BackHandler {
+        if (editingId != -1) {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+            editingId = -1
+        } else {
+            onDismiss()
+        }
+    }
+
     val emeraldGreen = Color(0xFF10B981)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
+    // In-window full-screen modal backdrop so Activity WindowInsets.ime always resizes cleanly
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { /* absorb background taps */ }
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
-                .padding(12.dp)
-                .imePadding(),
-            shape = RoundedCornerShape(28.dp),
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = 20.dp, vertical = 20.dp)
-                    .fillMaxSize()
-            ) {
-                // Header with Badge
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Compact Header (stays pinned at top, ~58dp)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Surface(
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ReceiptLong,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column {
                             Text(
                                 "Hasil Ekstraksi Nota",
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Black
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 "${itemStates.size} Barang terdeteksi",
@@ -237,8 +301,8 @@ fun ScanResultDialog(
                         }
                     }
 
-                    // Confidence Pill
                     if (scannedResult.overallConfidence > 0) {
+                        Spacer(Modifier.width(8.dp))
                         Surface(
                             color = emeraldGreen.copy(alpha = 0.15f),
                             shape = CircleShape,
@@ -261,273 +325,290 @@ fun ScanResultDialog(
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-                // Editable Shop Info & Receipt Date Card
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Default.Store,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp).padding(start = 4.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                OutlinedTextField(
-                                    value = editableShopName,
-                                    onValueChange = { editableShopName = it },
-                                    label = { Text("Nama Supplier / Toko") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textStyle = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    ),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                        unfocusedBorderColor = Color.Transparent,
-                                        focusedContainerColor = Color.Transparent,
-                                        unfocusedContainerColor = Color.Transparent,
-                                    ),
-                                    singleLine = true
-                                )
-                                if (!scannedResult.shopAddress.isNullOrBlank()) {
-                                    Text(
-                                        text = scannedResult.shopAddress,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-                        // Receipt Date Row (Detected / Editable)
-                        val formattedDate = remember(selectedDate) {
-                            SimpleDateFormat("EEEE, dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(selectedDate))
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-                                    DatePickerDialog(
-                                        context,
-                                        { _, year, month, day ->
-                                            cal.set(year, month, day, 12, 0, 0)
-                                            selectedDate = cal.timeInMillis
-                                        },
-                                        cal.get(Calendar.YEAR),
-                                        cal.get(Calendar.MONTH),
-                                        cal.get(Calendar.DAY_OF_MONTH)
-                                    ).show()
-                                }
-                                .padding(horizontal = 6.dp, vertical = 6.dp)
-                                .testTag("scan_result_date_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    Icons.Default.CalendarToday,
-                                    contentDescription = "Tanggal Nota",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Tanggal Nota",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = formattedDate,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isDateDetected) emeraldGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
-                                ) {
-                                    Text(
-                                        text = if (isDateDetected) "Terdeteksi" else "Hari Ini",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isDateDetected) emeraldGreen else MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                                Icon(
-                                    Icons.Default.Edit,
-                                    contentDescription = "Ubah Tanggal",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val reviewCount = itemStates.count { it.needsAttention }
-                val handwrittenCount = itemStates.count { it.item.isHandwritten }
-                val effectiveShowOnlyReview = showOnlyNeedsReview && reviewCount > 0
-                val displayedItems = if (effectiveShowOnlyReview) {
-                    itemStates.filter { it.needsAttention }
-                } else {
-                    itemStates
-                }
-
-                // Review & Handwriting Alert Banner
-                AnimatedVisibility(visible = reviewCount > 0 || handwrittenCount > 0) {
-                    Surface(
-                        color = if (reviewCount > 0) {
-                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (reviewCount > 0) {
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                            } else {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-                            }
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 10.dp)
-                            .testTag("scan_review_banner")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (reviewCount > 0) Icons.Default.Warning else Icons.Default.CheckCircle,
-                                    contentDescription = if (reviewCount > 0) "Item perlu dicek" else "Sudah diverifikasi",
-                                    tint = if (reviewCount > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (reviewCount > 0) {
-                                        val hwSuffix = if (handwrittenCount > 0) " ($handwrittenCount tulisan tangan)" else ""
-                                        "$reviewCount item kurang jelas perlu dicek$hwSuffix"
-                                    } else {
-                                        "Semua $handwrittenCount item tulisan tangan sudah dicek"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (reviewCount > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-
-                            if (reviewCount > 0) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = !effectiveShowOnlyReview,
-                                        onClick = { showOnlyNeedsReview = false },
-                                        label = { Text("Semua (${itemStates.size})", fontSize = 11.sp) },
-                                        modifier = Modifier.testTag("scan_filter_all_chip"),
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    FilterChip(
-                                        selected = effectiveShowOnlyReview,
-                                        onClick = { showOnlyNeedsReview = true },
-                                        label = { Text("Perlu Dicek ($reviewCount)", fontSize = 11.sp) },
-                                        modifier = Modifier.testTag("scan_filter_review_chip"),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.tertiary,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onTertiary
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Sub-header & Add Item CTA
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Daftar Barang Nota:",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            showOnlyNeedsReview = false
-                            val id = nextId
-                            val newItem = ScannedItemState(
-                                id = id,
-                                item = ScannedItem(name = "", quantity = 1.0, unit = "pcs", unitPrice = 0.0, totalPrice = 0.0),
-                                isSelected = true,
-                                isVerified = true
-                            )
-                            itemStates = itemStates + newItem
-                            editingId = id
-                            nextId++
-
-                            scope.launch {
-                                listState.animateScrollToItem(itemStates.size)
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .height(40.dp)
-                            .testTag("scan_add_item_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Tambah Item", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // Item List
+                // Scrollable body containing Shop Info, Review Banner, and Items so edit fields
+                // never get crushed to 0 height when the soft keyboard opens.
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
                 ) {
-                    items(displayedItems, key = { it.id }) { state ->
+                    // 1. Editable Shop Info & Receipt Date Card
+                    item(key = "shop_info_card") {
+                        val supplierBringIntoView = remember { BringIntoViewRequester() }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bringIntoViewRequester(supplierBringIntoView)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Default.Store,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp).padding(start = 4.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        OutlinedTextField(
+                                            value = editableShopName,
+                                            onValueChange = { editableShopName = it },
+                                            label = { Text("Nama Supplier / Toko") },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onFocusEvent { state ->
+                                                    if (state.isFocused) {
+                                                        scope.launch {
+                                                            delay(180)
+                                                            supplierBringIntoView.bringIntoView()
+                                                        }
+                                                    }
+                                                },
+                                            textStyle = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            ),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                                unfocusedBorderColor = Color.Transparent,
+                                                focusedContainerColor = Color.Transparent,
+                                                unfocusedContainerColor = Color.Transparent,
+                                            ),
+                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                }
+                                            ),
+                                            singleLine = true
+                                        )
+                                        if (!scannedResult.shopAddress.isNullOrBlank()) {
+                                            Text(
+                                                text = scannedResult.shopAddress,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+                                val formattedDate = remember(selectedDate) {
+                                    SimpleDateFormat("EEEE, dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(selectedDate))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
+                                            DatePickerDialog(
+                                                context,
+                                                { _, year, month, day ->
+                                                    cal.set(year, month, day, 12, 0, 0)
+                                                    selectedDate = cal.timeInMillis
+                                                },
+                                                cal.get(Calendar.YEAR),
+                                                cal.get(Calendar.MONTH),
+                                                cal.get(Calendar.DAY_OF_MONTH)
+                                            ).show()
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        .testTag("scan_result_date_row"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.CalendarToday,
+                                            contentDescription = "Tanggal Nota",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = "Tanggal Nota",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = formattedDate,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isDateDetected) emeraldGreen.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                                        ) {
+                                            Text(
+                                                text = if (isDateDetected) "Terdeteksi" else "Hari Ini",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isDateDetected) emeraldGreen else MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            Icons.Default.Edit,
+                                            contentDescription = "Ubah Tanggal",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Review & Handwriting Alert Banner
+                    if (hasBanner) {
+                        item(key = "review_banner") {
+                            Surface(
+                                color = if (reviewCount > 0) {
+                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (reviewCount > 0) {
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("scan_review_banner")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (reviewCount > 0) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                            contentDescription = if (reviewCount > 0) "Item perlu dicek" else "Sudah diverifikasi",
+                                            tint = if (reviewCount > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (reviewCount > 0) {
+                                                val hwSuffix = if (handwrittenCount > 0) " ($handwrittenCount tulisan tangan)" else ""
+                                                "$reviewCount item kurang jelas perlu dicek$hwSuffix"
+                                            } else {
+                                                "Semua $handwrittenCount item tulisan tangan sudah dicek"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (reviewCount > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                    }
+
+                                    if (reviewCount > 0) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilterChip(
+                                                selected = !effectiveShowOnlyReview,
+                                                onClick = { showOnlyNeedsReview = false },
+                                                label = { Text("Semua (${itemStates.size})", fontSize = 11.sp) },
+                                                modifier = Modifier.testTag("scan_filter_all_chip"),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            FilterChip(
+                                                selected = effectiveShowOnlyReview,
+                                                onClick = { showOnlyNeedsReview = true },
+                                                label = { Text("Perlu Dicek ($reviewCount)", fontSize = 11.sp) },
+                                                modifier = Modifier.testTag("scan_filter_review_chip"),
+                                                shape = RoundedCornerShape(10.dp),
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Sub-header & Add Item CTA
+                    item(key = "items_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Daftar Barang Nota:",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            OutlinedButton(
+                                onClick = {
+                                    showOnlyNeedsReview = false
+                                    val id = nextId
+                                    val newItem = ScannedItemState(
+                                        id = id,
+                                        item = ScannedItem(name = "", quantity = 1.0, unit = "pcs", unitPrice = 0.0, totalPrice = 0.0),
+                                        isSelected = true,
+                                        isVerified = true
+                                    )
+                                    itemStates = itemStates + newItem
+                                    editingId = id
+                                    nextId++
+
+                                    scope.launch {
+                                        delay(80)
+                                        listState.animateScrollToItem(headerItemsCount + itemStates.lastIndex)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .testTag("scan_add_item_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Tambah Item", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    // 4. Scanned Item Cards
+                    itemsIndexed(displayedItems, key = { _, state -> state.id }) { itemIdx, state ->
                         val item = state.item
                         val isSelected = state.isSelected
                         val isEditing = editingId == state.id
@@ -535,7 +616,7 @@ fun ScanResultDialog(
 
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = {
-                                if (it == SwipeToDismissBoxValue.EndToStart) {
+                                if (!isEditing && it == SwipeToDismissBoxValue.EndToStart) {
                                     itemStates = itemStates.filterNot { s -> s.id == state.id }
                                     true
                                 } else false
@@ -545,6 +626,7 @@ fun ScanResultDialog(
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = false,
+                            enableDismissFromEndToStart = !isEditing,
                             backgroundContent = {
                                 val color = when (dismissState.dismissDirection) {
                                     SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
@@ -585,15 +667,47 @@ fun ScanResultDialog(
                                         .testTag("scan_item_card_${state.id}")
                                 ) {
                                     if (isEditing) {
+                                        val nameBringIntoView = remember(state.id) { BringIntoViewRequester() }
+                                        val qtyRowBringIntoView = remember(state.id) { BringIntoViewRequester() }
+                                        val finishBtnBringIntoView = remember(state.id) { BringIntoViewRequester() }
+
+                                        var searchQuery by remember(state.id) { mutableStateOf(item.name) }
+                                        var isNameFieldFocused by remember(state.id) { mutableStateOf(false) }
+
+                                        var qtyText by remember(state.id) {
+                                            mutableStateOf(formatEditableNumber(item.quantity, allowEmptyZero = false))
+                                        }
+                                        var priceText by remember(state.id) {
+                                            mutableStateOf(formatEditableNumber(item.price, allowEmptyZero = true))
+                                        }
+
+                                        // Sync text fields if product suggestion updates item externally
+                                        LaunchedEffect(item.name) {
+                                            if (item.name != searchQuery) searchQuery = item.name
+                                        }
+                                        LaunchedEffect(item.price) {
+                                            val parsed = priceText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                                            if (abs(parsed - item.price) > 0.001) {
+                                                priceText = formatEditableNumber(item.price, allowEmptyZero = true)
+                                            }
+                                        }
+
+                                        val suggestions = remember(searchQuery, productMasterList) {
+                                            ProductFuzzyMatcher.findSuggestions(searchQuery, productMasterList, limit = 5)
+                                        }
+
+                                        fun bringSectionIntoView(requester: BringIntoViewRequester) {
+                                            scope.launch {
+                                                delay(180)
+                                                listState.animateScrollToItem(headerItemsCount + itemIdx)
+                                                requester.bringIntoView()
+                                            }
+                                        }
+
                                         Column(
-                                            modifier = Modifier.padding(16.dp),
+                                            modifier = Modifier.padding(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            var searchQuery by remember(state.id, item.name) { mutableStateOf(item.name) }
-                                            val suggestions = remember(searchQuery, productMasterList) {
-                                                ProductFuzzyMatcher.findSuggestions(searchQuery, productMasterList, limit = 5)
-                                            }
-
                                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 OutlinedTextField(
                                                     value = searchQuery,
@@ -604,16 +718,26 @@ fun ScanResultDialog(
                                                         }
                                                     },
                                                     label = { Text("Nama Barang") },
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .bringIntoViewRequester(nameBringIntoView)
+                                                        .onFocusEvent { focusState ->
+                                                            isNameFieldFocused = focusState.isFocused
+                                                            if (focusState.isFocused) {
+                                                                bringSectionIntoView(nameBringIntoView)
+                                                            }
+                                                        },
                                                     shape = RoundedCornerShape(12.dp),
-                                                    trailingIcon = { Icon(Icons.Default.Search, null) }
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                    trailingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
                                                 )
 
-                                                AnimatedVisibility(visible = suggestions.isNotEmpty()) {
+                                                AnimatedVisibility(visible = isNameFieldFocused && suggestions.isNotEmpty()) {
                                                     Surface(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
-                                                            .heightIn(max = 180.dp),
+                                                            .heightIn(max = 128.dp),
                                                         shape = RoundedCornerShape(12.dp),
                                                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
@@ -624,6 +748,8 @@ fun ScanResultDialog(
                                                                 ListItem(
                                                                     modifier = Modifier.clickable {
                                                                         searchQuery = product.name
+                                                                        isNameFieldFocused = false
+                                                                        priceText = formatEditableNumber(product.price, allowEmptyZero = true)
                                                                         updateItemState(state.id) { s ->
                                                                             s.copy(
                                                                                 item = s.item.copy(
@@ -659,13 +785,12 @@ fun ScanResultDialog(
                                             }
 
                                             Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .bringIntoViewRequester(qtyRowBringIntoView),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                var qtyText by remember(state.id, item.quantity) {
-                                                    mutableStateOf(if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ","))
-                                                }
-
                                                 OutlinedTextField(
                                                     value = qtyText,
                                                     onValueChange = { newQty ->
@@ -682,8 +807,18 @@ fun ScanResultDialog(
                                                         }
                                                     },
                                                     label = { Text("Qty") },
-                                                    modifier = Modifier.weight(0.9f),
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = Modifier
+                                                        .weight(0.9f)
+                                                        .onFocusEvent { focusState ->
+                                                            if (focusState.isFocused) {
+                                                                bringSectionIntoView(qtyRowBringIntoView)
+                                                            }
+                                                        },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Decimal,
+                                                        imeAction = ImeAction.Next
+                                                    ),
                                                     shape = RoundedCornerShape(12.dp)
                                                 )
 
@@ -695,15 +830,24 @@ fun ScanResultDialog(
                                                         }
                                                     },
                                                     label = { Text("Satuan") },
-                                                    modifier = Modifier.weight(1.0f),
+                                                    modifier = Modifier
+                                                        .weight(1.0f)
+                                                        .onFocusEvent { focusState ->
+                                                            if (focusState.isFocused) {
+                                                                bringSectionIntoView(qtyRowBringIntoView)
+                                                            }
+                                                        },
                                                     singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                                     shape = RoundedCornerShape(12.dp)
                                                 )
 
                                                 OutlinedTextField(
-                                                    value = if (item.price % 1.0 == 0.0) item.price.toInt().toString() else item.price.toString(),
+                                                    value = priceText,
                                                     onValueChange = { newPrice ->
-                                                        val newUnitPrice = newPrice.toDoubleOrNull() ?: 0.0
+                                                        priceText = newPrice
+                                                        val sanitizedPrice = newPrice.replace(",", ".")
+                                                        val newUnitPrice = sanitizedPrice.toDoubleOrNull() ?: 0.0
                                                         updateItemState(state.id) { s ->
                                                             s.copy(
                                                                 item = s.item.copy(
@@ -714,8 +858,24 @@ fun ScanResultDialog(
                                                         }
                                                     },
                                                     label = { Text("Harga") },
-                                                    modifier = Modifier.weight(1.3f),
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    modifier = Modifier
+                                                        .weight(1.3f)
+                                                        .onFocusEvent { focusState ->
+                                                            if (focusState.isFocused) {
+                                                                bringSectionIntoView(finishBtnBringIntoView)
+                                                            }
+                                                        },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number,
+                                                        imeAction = ImeAction.Done
+                                                    ),
+                                                    keyboardActions = KeyboardActions(
+                                                        onDone = {
+                                                            focusManager.clearFocus()
+                                                            keyboardController?.hide()
+                                                        }
+                                                    ),
                                                     shape = RoundedCornerShape(12.dp)
                                                 )
                                             }
@@ -758,6 +918,8 @@ fun ScanResultDialog(
 
                                             Button(
                                                 onClick = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
                                                     updateItemState(state.id) { s ->
                                                         s.copy(
                                                             isVerified = true,
@@ -766,7 +928,9 @@ fun ScanResultDialog(
                                                     }
                                                     editingId = -1
                                                 },
-                                                modifier = Modifier.align(Alignment.End),
+                                                modifier = Modifier
+                                                    .align(Alignment.End)
+                                                    .bringIntoViewRequester(finishBtnBringIntoView),
                                                 shape = RoundedCornerShape(10.dp)
                                             ) {
                                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
@@ -866,7 +1030,7 @@ fun ScanResultDialog(
                                                     }
                                                 },
                                                 supportingContent = {
-                                                    val qtyDisplay = if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ",")
+                                                    val qtyDisplay = formatEditableNumber(item.quantity, allowEmptyZero = false)
                                                     Column(
                                                         modifier = Modifier.padding(top = 4.dp),
                                                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -986,64 +1150,100 @@ fun ScanResultDialog(
                             }
                         )
                     }
-                }
 
-                // Total Summary & Action Buttons Footer
-                val totalSelected = itemStates.filter { it.isSelected }.sumOf { it.item.quantity * it.item.price }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
                     if (showDebugOption) {
-                        OutlinedButton(
-                            onClick = onShowDebug,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Lihat Log Debug Scan")
+                        item(key = "debug_log_button") {
+                            OutlinedButton(
+                                onClick = onShowDebug,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Lihat Log Debug Scan")
+                            }
                         }
                     }
+                }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                // Compact Fixed Footer (stays cleanly above keyboard & navigation bar)
+                val totalSelected = itemStates.filter { it.isSelected }.sumOf { it.item.quantity * it.item.price }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
-                        Column {
-                            Text(
-                                "Total (${itemStates.count { it.isSelected }} Terpilih)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                "Rp %,.0f".format(totalSelected),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Black,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        HorizontalDivider(
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onDismiss) {
-                                Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Total (${itemStates.count { it.isSelected }} Terpilih)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Rp %,.0f".format(totalSelected),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+
                             Spacer(Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    val selected = itemStates.filter { it.isSelected }.map { it.item }
-                                    onConfirm(selected, editableShopName, selectedDate)
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = emeraldGreen),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Simpan Transaksi", fontWeight = FontWeight.Bold, color = Color.White)
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.testTag("scan_cancel_button")
+                                ) {
+                                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Button(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        val selected = itemStates.filter { it.isSelected }.map { it.item }
+                                        onConfirm(selected, editableShopName, selectedDate)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = emeraldGreen),
+                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("scan_save_button")
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "Simpan Transaksi",
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

@@ -79,6 +79,7 @@ fun ProcurementPlanningScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -227,5 +228,6 @@ fun ProcurementPlanningScreen(
                 }
             }
         )
+    }
     }
 }

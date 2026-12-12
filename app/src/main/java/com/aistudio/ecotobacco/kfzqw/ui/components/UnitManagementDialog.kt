@@ -1,16 +1,20 @@
 package com.aistudio.ecotobacco.kfzqw.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -19,7 +23,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,17 +35,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitManagementDialog(
     units: List<String>,
@@ -56,110 +61,171 @@ fun UnitManagementDialog(
     var editedName by remember { mutableStateOf("") }
     var unitToDelete by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(decorFitsSystemWindows = false),
-        modifier = Modifier.imePadding(),
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Tutup", fontWeight = FontWeight.Bold)
-            }
-        },
-        title = {
+    val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(editingUnit) {
+        val target = editingUnit ?: return@LaunchedEffect
+        val idx = units.indexOf(target)
+        if (idx >= 0) {
+            listState.animateScrollToItem(idx)
+        }
+    }
+
+    KeyboardSafeModal(
+        onDismiss = onDismiss,
+        maxWidth = 480.dp,
+        header = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Settings, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.Settings, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
-                Text("Kelola Satuan", fontWeight = FontWeight.ExtraBold)
+                Text(
+                    "Kelola Satuan",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
             }
         },
-        text = {
-            Column(
+        footer = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        onDismiss()
+                    },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("Tutup", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 400.dp)
+                    .padding(bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                OutlinedTextField(
+                    value = newUnitName,
+                    onValueChange = { newUnitName = it },
+                    label = { Text("Tambah Baru") },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = newUnitName,
-                        onValueChange = { newUnitName = it },
-                        label = { Text("Tambah Baru") },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    IconButton(
-                        onClick = {
+                        .weight(1f)
+                        .bringIntoViewOnFocus(),
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
                             if (newUnitName.isNotBlank()) {
                                 onAdd(newUnitName.trim())
                                 newUnitName = ""
                             }
-                        },
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Icon(Icons.Default.Add, "Tambah")
-                    }
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                    )
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    onClick = {
+                        if (newUnitName.isNotBlank()) {
+                            onAdd(newUnitName.trim())
+                            newUnitName = ""
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                    },
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Tambah")
                 }
+            }
 
-                HorizontalDivider(modifier = Modifier.padding(bottom = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(bottom = 6.dp))
 
-                LazyColumn(modifier = Modifier.weight(1f)) {
-                    items(units) { unit ->
-                        ListItem(
-                            headlineContent = {
-                                if (editingUnit == unit) {
-                                    TextField(
-                                        value = editedName,
-                                        onValueChange = { editedName = it },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                } else {
-                                    Text(unit, fontWeight = FontWeight.Medium)
-                                }
-                            },
-                            trailingContent = {
-                                Row {
-                                    if (editingUnit == unit) {
-                                        TextButton(onClick = {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .weight(1f, fill = false)
+            ) {
+                itemsIndexed(units, key = { idx, u -> "${u}_$idx" }) { _, unit ->
+                    ListItem(
+                        headlineContent = {
+                            if (editingUnit == unit) {
+                                TextField(
+                                    value = editedName,
+                                    onValueChange = { editedName = it },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .bringIntoViewOnFocus(),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
                                             if (editedName.isNotBlank()) {
                                                 onUpdate(unit, editedName.trim())
                                                 editingUnit = null
                                             }
-                                        }) {
-                                            Text("Simpan")
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
                                         }
-                                        TextButton(onClick = { editingUnit = null }) {
-                                            Text("Batal")
+                                    )
+                                )
+                            } else {
+                                Text(unit, fontWeight = FontWeight.Medium)
+                            }
+                        },
+                        trailingContent = {
+                            Row {
+                                if (editingUnit == unit) {
+                                    TextButton(onClick = {
+                                        if (editedName.isNotBlank()) {
+                                            onUpdate(unit, editedName.trim())
+                                            editingUnit = null
                                         }
-                                    } else {
-                                        IconButton(onClick = {
-                                            editingUnit = unit
-                                            editedName = unit
-                                        }) {
-                                            Icon(Icons.Default.Edit, "Edit", tint = MaterialTheme.colorScheme.primary)
-                                        }
-                                        IconButton(onClick = { unitToDelete = unit }) {
-                                            Icon(Icons.Default.Delete, "Hapus", tint = MaterialTheme.colorScheme.error)
-                                        }
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                    }) {
+                                        Text("Simpan")
+                                    }
+                                    TextButton(onClick = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        editingUnit = null
+                                    }) {
+                                        Text("Batal")
+                                    }
+                                } else {
+                                    IconButton(onClick = {
+                                        editingUnit = unit
+                                        editedName = unit
+                                    }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(onClick = { unitToDelete = unit }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Hapus", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
-        },
-        shape = RoundedCornerShape(24.dp)
-    )
+        }
+    }
 
     unitToDelete?.let { u ->
         AlertDialog(

@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudSync
@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -46,14 +47,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.TransactionEntity
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncStatus
+import com.aistudio.ecotobacco.kfzqw.ui.components.KeyboardSafeModal
+import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -89,122 +95,33 @@ fun EditTransactionDialog(transaction: TransactionEntity, viewModel: TobaccoView
     var unitExpanded by remember(transaction.id) { mutableStateOf(false) }
 
     val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(decorFitsSystemWindows = false),
-        modifier = Modifier
-            .imePadding()
-            .navigationBarsPadding(),
-        title = { Text("Edit Transaksi", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(28.dp),
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .padding(bottom = 72.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                OutlinedTextField(value = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(dateMs)), onValueChange = {}, readOnly = true, label = { Text("Tanggal") }, modifier = Modifier.fillMaxWidth().clickable {
-                    val cal = Calendar.getInstance().apply { timeInMillis = dateMs }
-                    DatePickerDialog(context, { _, y, m, d ->
-                        val newCal = Calendar.getInstance(); newCal.set(y, m, d); dateMs = newCal.timeInMillis
-                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                }, enabled = false, colors = OutlinedTextFieldDefaults.colors(disabledBorderColor = MaterialTheme.colorScheme.outlineVariant, disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant, disabledTextColor = MaterialTheme.colorScheme.onSurface))
-                OutlinedTextField(value = productName, onValueChange = { productName = it }, label = { Text("Nama Produk") }, modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary))
-                OutlinedTextField(value = supplier, onValueChange = { supplier = it }, label = { Text("Supplier") }, modifier = Modifier.fillMaxWidth(), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary))
-                
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ExposedDropdownMenuBox(
-                        expanded = unitExpanded,
-                        onExpandedChange = { unitExpanded = !unitExpanded },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        OutlinedTextField(
-                            value = selectedUnit,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Satuan") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor()
-                                .testTag("edit_transaction_unit_dropdown"),
-                            shape = RoundedCornerShape(12.dp),
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
-                        )
-                        ExposedDropdownMenu(
-                            expanded = unitExpanded,
-                            onDismissRequest = { unitExpanded = false },
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            unitOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (option == "Custom") "Custom (Satuan Baru)" else option,
-                                            fontWeight = if (option == "Custom") FontWeight.Bold else FontWeight.Normal,
-                                            color = if (option == "Custom") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                        )
-                                    },
-                                    onClick = {
-                                        selectedUnit = option
-                                        unitExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
+    val focusManager = LocalFocusManager.current
 
-                    if (selectedUnit == "Custom") {
-                        OutlinedTextField(
-                            value = customUnit,
-                            onValueChange = { customUnit = it },
-                            label = { Text("Unit Baru") },
-                            placeholder = { Text("bal, slop, pak") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("edit_transaction_custom_unit_input"),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
-                        )
-                    }
-                }
-                if (selectedUnit == "Custom") {
-                    Text(
-                        text = "Satuan baru otomatis tersimpan ke daftar satuan",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(value = quantity, onValueChange = { quantity = it }, label = { Text("Qty") }, modifier = Modifier.weight(1f), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary))
-                    OutlinedTextField(value = unitPrice, onValueChange = { unitPrice = it }, label = { Text("Harga") }, modifier = Modifier.weight(2f), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary))
-                }
-            }
+    KeyboardSafeModal(
+        onDismiss = onDismiss,
+        header = {
+            Text(
+                text = "Edit Transaksi",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
         },
-        confirmButton = {
+        footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
+                OutlinedButton(
                     onClick = onDismiss,
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("edit_transaction_cancel_button")
+                        .height(48.dp)
+                        .testTag("edit_transaction_cancel_button"),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
                     onClick = {
@@ -219,8 +136,8 @@ fun EditTransactionDialog(transaction: TransactionEntity, viewModel: TobaccoView
                         onConfirm(dateMs, productName.trim(), q, p, supplier.trim(), finalUnit)
                     },
                     modifier = Modifier
-                        .height(44.dp)
-                        .weight(1.2f)
+                        .height(48.dp)
+                        .weight(1.3f)
                         .testTag("edit_transaction_save_button"),
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     shape = RoundedCornerShape(12.dp),
@@ -229,9 +146,174 @@ fun EditTransactionDialog(transaction: TransactionEntity, viewModel: TobaccoView
                     Text("Simpan", fontWeight = FontWeight.Bold)
                 }
             }
-        },
-        dismissButton = {}
-    )
+        }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
+            OutlinedTextField(
+                value = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(Date(dateMs)),
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Tanggal") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        focusManager.clearFocus()
+                        val cal = Calendar.getInstance().apply { timeInMillis = dateMs }
+                        DatePickerDialog(context, { _, y, m, d ->
+                            val newCal = Calendar.getInstance(); newCal.set(y, m, d); dateMs = newCal.timeInMillis
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    },
+                enabled = false,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    disabledTextColor = MaterialTheme.colorScheme.onSurface
+                )
+            )
+            OutlinedTextField(
+                value = productName,
+                onValueChange = { productName = it },
+                label = { Text("Nama Produk") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus(),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+            )
+            OutlinedTextField(
+                value = supplier,
+                onValueChange = { supplier = it },
+                label = { Text("Supplier") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewOnFocus(),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExposedDropdownMenuBox(
+                    expanded = unitExpanded,
+                    onExpandedChange = { unitExpanded = !unitExpanded },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedUnit,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Satuan") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor()
+                            .testTag("edit_transaction_unit_dropdown"),
+                        shape = RoundedCornerShape(12.dp),
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = unitExpanded) },
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+                    )
+                    ExposedDropdownMenu(
+                        expanded = unitExpanded,
+                        onDismissRequest = { unitExpanded = false },
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                    ) {
+                        unitOptions.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (option == "Custom") "Custom (Satuan Baru)" else option,
+                                        fontWeight = if (option == "Custom") FontWeight.Bold else FontWeight.Normal,
+                                        color = if (option == "Custom") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    selectedUnit = option
+                                    unitExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (selectedUnit == "Custom") {
+                    OutlinedTextField(
+                        value = customUnit,
+                        onValueChange = { customUnit = it },
+                        label = { Text("Unit Baru") },
+                        placeholder = { Text("bal, slop, pak") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .bringIntoViewOnFocus()
+                            .testTag("edit_transaction_custom_unit_input"),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+            if (selectedUnit == "Custom") {
+                Text(
+                    text = "Satuan baru otomatis tersimpan ke daftar satuan",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = quantity,
+                    onValueChange = { quantity = it },
+                    label = { Text("Qty") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .bringIntoViewOnFocus(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+                )
+                OutlinedTextField(
+                    value = unitPrice,
+                    onValueChange = { unitPrice = it },
+                    label = { Text("Harga") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .weight(2f)
+                        .bringIntoViewOnFocus(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = MaterialTheme.colorScheme.primary)
+                )
+            }
+        }
+    }
 }
 
 @Composable

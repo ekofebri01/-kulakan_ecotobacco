@@ -10,17 +10,17 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.aistudio.ecotobacco.kfzqw"
+        applicationId = "com.ekofebri.ecotobacco"
         minSdk = 24
         targetSdk = 34
-        versionCode = 28
-        versionName = "5.6"
+        versionCode = 30
+        versionName = "5.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
-        manifestPlaceholders["appAuthRedirectScheme"] = "com.aistudio.ecotobacco.kfzqw"
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.ekofebri.ecotobacco"
         buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"\"")
     }
 

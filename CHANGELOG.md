@@ -1,5 +1,25 @@
 # Changelog Eco Tobacco
 
+## v5.8 (Build 30) — 12 Des 2026
+**Migrasi App ID `com.ekofebri.ecotobacco` & Sinkronisasi Firebase**
+
+### What's New
+- **App ID Baru Siap Play Console**: Identitas paket aplikasi resmi diubah ke `com.ekofebri.ecotobacco` (dengan skema auth dan action refresh widget yang diselaraskan) tanpa mengubah struktur kode internal.
+- **Registrasi Firebase Proyek Existing**: Konfigurasi klien Firebase dan fallback otentikasi/Firestore diperbarui agar `com.ekofebri.ecotobacco` tetap terhubung ke proyek Firebase yang sama beserta pengaman workflow GitHub Actions agar secret lama tidak menimpa konfigurasi baru.
+- **Semua Fitur Tetap Utuh 100%**: Input kulakan 1 halaman, OCR nota cetak & tulisan tangan offline, master produk, rencana kulakan, laporan, export CSV/PDF/gambar, backup lokal & cloud, widget beranda, dan pembaruan otomatis GitHub tetap berfungsi lengkap.
+
+---
+
+## v5.7 (Build 29) — 12 Des 2026
+**Input Kulakan 1 Halaman & Perbaikan Form Anti-Tertutup Keyboard**
+
+### What's New
+- **Input Kulakan 1 Halaman Tanpa Scroll**: Merombak tata letak Input Kulakan agar scan nota (kamera & galeri), tanggal, supplier, produk, satuan, jumlah, harga, tombol tambah daftar, dan total simpan muat rapi dalam satu layar, lengkap dengan modal *Daftar Barang* dan *Debug OCR* di bilah atas.
+- **Semua Form & Dialog Anti-Tertutup Keyboard**: Memperbaiki dialog edit hasil scan nota, edit transaksi & edit massal laporan, tambah/edit produk, kelola satuan, rencana kulakan, widget input cepat, dan dialog pengaturan agar kolom isian otomatis tergulir jelas sementara tombol aksi tetap menempel di atas keyboard.
+- **Kepatuhan Sistem Android & Stabilitas**: Menambahkan dukungan `OnBackInvokedCallback` pada manifest aplikasi untuk menghilangkan peringatan navigasi kembali serta menyempurnakan stabilitas antarmuka.
+
+---
+
 ## v5.6 (Build 28) — 12 Des 2026
 **Scanner Nota Miring & Pengenalan Tulisan Tangan Offline**
 

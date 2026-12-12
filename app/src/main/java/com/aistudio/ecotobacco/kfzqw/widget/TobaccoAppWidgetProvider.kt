@@ -381,7 +381,7 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_REFRESH_WIDGET = "com.aistudio.ecotobacco.ACTION_REFRESH_WIDGET"
+        const val ACTION_REFRESH_WIDGET = "com.ekofebri.ecotobacco.ACTION_REFRESH_WIDGET"
         const val EXTRA_NAVIGATE_TO = "navigate_to"
 
         private const val REQ_REFRESH = 101
