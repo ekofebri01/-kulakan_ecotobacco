@@ -165,7 +165,7 @@ fun ReceiptScannerScreen(
     LaunchedEffect(selectedImageUri) {
         val uri = selectedImageUri ?: return@LaunchedEffect
         isScanning = true
-        scanStatusMessage = "Membaca Teks Nota..."
+        scanStatusMessage = "Membaca Nota & Tulisan Tangan..."
         delay(200)
         val result = ReceiptScannerManager.scanReceipt(context, uri)
         scanStatusMessage = "Menyesuaikan Data Produk..."
@@ -454,7 +454,7 @@ fun ReceiptScannerScreen(
                             Spacer(modifier = Modifier.height(6.dp))
 
                             Text(
-                                text = "Mendeteksi posisi barang & perhitungan harga...",
+                                text = "Mendeteksi teks cetak, catatan pulpen & perhitungan harga...",
                                 color = Color.White.copy(alpha = 0.6f),
                                 fontSize = 12.sp
                             )

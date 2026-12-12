@@ -1,5 +1,15 @@
 # Changelog Eco Tobacco
 
+## v5.6 (Build 28) — 12 Des 2026
+**Scanner Nota Miring & Pengenalan Tulisan Tangan Offline**
+
+### What's New
+- **Pengenalan Tulisan Tangan Offline (Nota Cetak + Catatan Pulpen)**: Pemindai kini otomatis mendeteksi area tinta pulpen (terutama tambahan item dan revisi grand total di bawah footer struk), menghapus garis bawah penjumlahan, menebalkan goresan tipis, dan melakukan *upscale* lokal agar terbaca lebih jelas tanpa koneksi internet.
+- **Pelurusan Struk Miring & Normalisasi Bayangan**: Menambahkan kompensasi kemiringan otomatis (*deskew*), pemerataan bayangan kertas lokal, serta perbaikan posisi kolom harga yang bergeser pada nota kasir 2-baris maupun tulisan tangan (`l kg`, `i kg`, `1kq`, hingga angka merek seperti `8`).
+- **Penandaan & Verifikasi Item Perlu Dicek**: Dialog hasil scan kini menyorot item catatan pulpen atau hasil berkeyakinan rendah dengan filter **Perlu Dicek**, lencana *Tulisan Tangan*, saran koreksi produk database satu ketukan, dan tombol konfirmasi **Sudah Benar**.
+
+---
+
 ## v5.5 (Build 27) — 11 Des 2026
 **Kustomisasi Widget Layar Utama & Penyempurnaan Pengaturan Tanpa Duplikasi**
 

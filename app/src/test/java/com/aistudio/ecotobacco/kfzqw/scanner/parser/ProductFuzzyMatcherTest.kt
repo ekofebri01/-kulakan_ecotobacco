@@ -15,7 +15,8 @@ class ProductFuzzyMatcherTest {
         ProductEntity(id = 2, name = "Mix 3 LA", price = 65_000.0, unit = "slop"),
         ProductEntity(id = 3, name = "Mix 3 Surya", price = 65_000.0, unit = "slop"),
         ProductEntity(id = 4, name = "Papir Surya", price = 82_500.0, unit = "pack"),
-        ProductEntity(id = 5, name = "Surya 16", price = 310_000.0, unit = "slop")
+        ProductEntity(id = 5, name = "Surya 16", price = 310_000.0, unit = "slop"),
+        ProductEntity(id = 6, name = "Camlok Surya", price = 133_000.0, unit = "kg")
     )
 
     @Test
@@ -43,5 +44,12 @@ class ProductFuzzyMatcherTest {
         val suggestions = ProductFuzzyMatcher.findSuggestions("Papr Sury", products, limit = 3)
         assertTrue(suggestions.isNotEmpty())
         assertEquals("Papir Surya", suggestions.first().name)
+    }
+
+    @Test
+    fun findSuggestions_handlesHandwritingGlyphConfusions() {
+        val suggestions = ProductFuzzyMatcher.findSuggestions("Camblc Surva", products, limit = 3)
+        assertTrue(suggestions.isNotEmpty())
+        assertEquals("Camlok Surya", suggestions.first().name)
     }
 }

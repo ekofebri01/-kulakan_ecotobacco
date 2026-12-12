@@ -105,17 +105,26 @@ object ProductFuzzyMatcher {
         val normB = normalizeOcrAlpha(b.filter { it.isLetterOrDigit() })
         if (normA.isEmpty() || normB.isEmpty()) return 0.0
 
-        val charSim = levenshteinSimilarity(normA, normB)
+        val hwA = normalizeHandwritingGlyphs(normA)
+        val hwB = normalizeHandwritingGlyphs(normB)
+        val charSim = max(
+            levenshteinSimilarity(normA, normB),
+            levenshteinSimilarity(hwA, hwB) * 0.92
+        )
 
         val tokensA = tokenizeNormalized(a)
         val tokensB = tokenizeNormalized(b)
         val tokenSim = if (tokensA.isNotEmpty() && tokensB.isNotEmpty()) {
-            val forward = tokensA.map { tA -> tokensB.maxOf { tB -> levenshteinSimilarity(tA, tB) } }.average()
-            val backward = tokensB.map { tB -> tokensA.maxOf { tA -> levenshteinSimilarity(tA, tB) } }.average()
+            fun tokenPairSim(t1: String, t2: String): Double = max(
+                levenshteinSimilarity(t1, t2),
+                levenshteinSimilarity(normalizeHandwritingGlyphs(t1), normalizeHandwritingGlyphs(t2)) * 0.92
+            )
+            val forward = tokensA.map { tA -> tokensB.maxOf { tB -> tokenPairSim(tA, tB) } }.average()
+            val backward = tokensB.map { tB -> tokensA.maxOf { tA -> tokenPairSim(tA, tB) } }.average()
             // Penalti jika salah satu token pendek pembeda (mis. "la" vs "surya", "red" vs "hitam") tidak cocok sama sekali
             val minTokenMatch = min(
-                tokensA.minOf { tA -> tokensB.maxOf { tB -> levenshteinSimilarity(tA, tB) } },
-                tokensB.minOf { tB -> tokensA.maxOf { tA -> levenshteinSimilarity(tA, tB) } }
+                tokensA.minOf { tA -> tokensB.maxOf { tB -> tokenPairSim(tA, tB) } },
+                tokensB.minOf { tB -> tokensA.maxOf { tA -> tokenPairSim(tA, tB) } }
             )
             val avg = (forward + backward) / 2.0
             if (tokensA.size == tokensB.size && minTokenMatch < 0.45) {
@@ -143,6 +152,17 @@ object ProductFuzzyMatcher {
             .replace('l', 'i')
             .replace('5', 's')
             .replace('8', 'b')
+    }
+
+    private fun normalizeHandwritingGlyphs(text: String): String {
+        return text
+            .replace("rn", "m")
+            .replace("cl", "d")
+            .replace("vv", "w")
+            .replace("bl", "k")
+            .replace('c', 'k')
+            .replace('v', 'u')
+            .replace('y', 'u')
     }
 
     private fun levenshteinSimilarity(s1: String, s2: String): Double {

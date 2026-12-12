@@ -1,7 +1,7 @@
 package com.aistudio.ecotobacco.kfzqw.scanner.model
 
 /**
- * Model Baris Teks Hasil Ekstraksi OCR beserta Koordinat BoundingBox & Confidence
+ * Model Baris Teks Hasil Ekstraksi OCR beserta Koordinat BoundingBox, Confidence, dan Sudut Kemiringan
  */
 data class OcrLine(
     val text: String,
@@ -9,7 +9,9 @@ data class OcrLine(
     val top: Int,
     val right: Int,
     val bottom: Int,
-    val confidence: Float?
+    val confidence: Float?,
+    val angle: Float = 0f,
+    val isHandwritten: Boolean = false
 )
 
 /**
@@ -17,7 +19,8 @@ data class OcrLine(
  */
 data class OcrResult(
     val fullText: String,
-    val lines: List<OcrLine>
+    val lines: List<OcrLine>,
+    val dominantSkewAngle: Float = 0f
 ) {
     /**
      * Mengurutkan baris teks berdasarkan posisi vertikal (Top Y) dan horizontal (Left X)

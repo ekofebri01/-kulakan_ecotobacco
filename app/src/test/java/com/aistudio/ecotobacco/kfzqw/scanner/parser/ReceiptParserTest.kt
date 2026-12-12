@@ -17,14 +17,18 @@ class ReceiptParserTest {
         top: Int,
         right: Int = left + 100,
         bottom: Int = top + 24,
-        confidence: Float? = 0.95f
+        confidence: Float? = 0.95f,
+        angle: Float = 0f,
+        isHandwritten: Boolean = false
     ) = OcrLine(
         text = text,
         left = left,
         top = top,
         right = right,
         bottom = bottom,
-        confidence = confidence
+        confidence = confidence,
+        angle = angle,
+        isHandwritten = isHandwritten
     )
 
     @Test
@@ -208,5 +212,157 @@ class ReceiptParserTest {
         assertEquals(714_000L, parsed.total)
         assertEquals(714_000L, parsed.paid)
         assertEquals(0L, parsed.change)
+    }
+
+    @Test
+    fun testTiltedMixedPrintedAndHandwrittenKasirPintarReceipt() {
+        // Simulasi persis nota miring MADUMA TEMBAKAU + tambahan pulpen biru di bawah footer
+        val lines = listOf(
+            line("MADUMA TEMBAKAU", left = 150, top = 20, right = 340, angle = -2.4f),
+            line("jl pakel 19 laweyan", left = 135, top = 50, right = 345, angle = -2.3f),
+            line("277039620261212083409", left = 120, top = 76, right = 360),
+            line("2026-12-12", left = 45, top = 115, right = 145),
+            line("maduma grosirsolo", left = 225, top = 110, right = 420),
+            line("08:34:09", left = 45, top = 142, right = 125),
+            line("KOH ARI", left = 315, top = 136, right = 405),
+            line("No.0-1273", left = 45, top = 168, right = 140),
+            line("------------------------------------", left = 45, top = 192, right = 420),
+            // Item 1: Rp 87.000 agak naik mendekati BUFFALO KUNING karena struk miring
+            line("BUFFALO KUNING", left = 45, top = 218, right = 190, angle = -2.4f),
+            line("Rp 87.000", left = 315, top = 223, right = 415, angle = -2.4f),
+            line("2 X 43,500", left = 45, top = 246, right = 155, angle = -2.4f),
+            // Item 2
+            line("CAMLOK mild", left = 45, top = 276, right = 165, angle = -2.4f),
+            line("1 X 133,000", left = 45, top = 304, right = 165),
+            line("Rp 133.000", left = 310, top = 294, right = 415),
+            // Item 3
+            line("CAMLOK Surya", left = 45, top = 334, right = 175),
+            line("1 X 133,000", left = 45, top = 362, right = 165),
+            line("Rp 133.000", left = 310, top = 352, right = 415),
+            // Item 4
+            line("CAMLOK samsu", left = 45, top = 392, right = 175),
+            line("1 X 133,000", left = 45, top = 420, right = 165),
+            line("Rp 133.000", left = 310, top = 410, right = 415),
+            // Item 5
+            line("CENGKEH MANADO ORI", left = 45, top = 450, right = 220),
+            line("1 X 230,000", left = 45, top = 478, right = 165),
+            line("Rp 230.000", left = 310, top = 468, right = 415),
+            // Item 6: mengandung digit merek "8"
+            line("FILTER REG ORI 8 (GiR)", left = 45, top = 508, right = 240),
+            line("1 X 145,000", left = 45, top = 536, right = 165),
+            line("Rp 145.000", left = 310, top = 526, right = 415),
+            // Item 7
+            line("GR FLAVOUR BLACK COFFE", left = 45, top = 566, right = 245),
+            line("1 X 135,000", left = 45, top = 594, right = 165),
+            line("Rp 135.000", left = 310, top = 584, right = 415),
+            // Item 8
+            line("VIOLIN", left = 45, top = 624, right = 120),
+            line("1 X 95,000", left = 45, top = 652, right = 155),
+            line("Rp 95.000", left = 320, top = 642, right = 415),
+            // Separator & Footer (Rp 1.091.000 tertarik mendekati separator di atas Total)
+            line("------------------------------------", left = 45, top = 682, right = 300),
+            line("Rp 1.091.000", left = 310, top = 686, right = 425),
+            line("Total", left = 45, top = 708, right = 110),
+            line("Bayar (Cash)", left = 45, top = 738, right = 165),
+            line("Rp 1.091.000", left = 310, top = 728, right = 425),
+            line("Kembali", left = 45, top = 768, right = 125),
+            line("Rp 0", left = 375, top = 758, right = 425),
+            line("Link Kritik dan Saran:", left = 95, top = 805, right = 310),
+            line("olshopin.com/f/2598479", left = 95, top = 832, right = 320),
+            line("Powered by Kasir Pintar", left = 95, top = 858, right = 320),
+            line("www.kasirpintar.co.id", left = 95, top = 884, right = 320),
+            // Catatan tulisan tangan pulpen biru di bawah footer tercetak
+            line("1 kg Camlok Surya", left = 50, top = 928, right = 250, confidence = 0.89f, isHandwritten = true),
+            line("133.000", left = 315, top = 926, right = 415, confidence = 0.89f, isHandwritten = true),
+            // Grand total tulisan tangan di bawah garis penjumlahan ("--- 1.224.000")
+            line("--- 1.224.000", left = 300, top = 965, right = 425, confidence = 0.88f, isHandwritten = true)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        val parsed = outcome.parsedReceipt
+        val scanned = outcome.scannedItems
+
+        assertTrue("Expected valid receipt, issues=${parsed.issues}", parsed.isValid)
+        assertEquals(9, scanned.size)
+
+        assertEquals("BUFFALO KUNING", scanned[0].name)
+        assertEquals(2.0, scanned[0].quantity, 0.01)
+        assertEquals(87_000.0, scanned[0].totalPrice, 0.01)
+        assertFalse(scanned[0].isHandwritten)
+
+        assertEquals("FILTER REG ORI 8 (GiR)", scanned[5].name)
+        assertEquals(145_000.0, scanned[5].totalPrice, 0.01)
+
+        assertEquals("GR FLAVOUR BLACK COFFE", scanned[6].name)
+        assertEquals(135_000.0, scanned[6].totalPrice, 0.01)
+
+        val handwrittenItem = scanned[8]
+        assertEquals("Camlok Surya", handwrittenItem.name)
+        assertEquals(1.0, handwrittenItem.quantity, 0.01)
+        assertEquals("kg", handwrittenItem.unit)
+        assertEquals(133_000.0, handwrittenItem.totalPrice, 0.01)
+        assertTrue(handwrittenItem.isHandwritten)
+        assertTrue(handwrittenItem.needsReview)
+
+        assertEquals(1_224_000L, parsed.total)
+        assertEquals(1_091_000L, parsed.paid)
+        assertEquals(0L, parsed.change)
+        assertFalse(scanned.any { it.name.contains("olshopin", ignoreCase = true) || it.name.contains("kasirpintar", ignoreCase = true) })
+    }
+
+    @Test
+    fun testHandwrittenOcrUnitVariantsAndSplitLinesAreFlaggedForReview() {
+        val lines = listOf(
+            line("TOKO TEMBAKAU", left = 40, top = 20),
+            line("VIOLIN", left = 40, top = 70),
+            line("1 X 95,000", left = 40, top = 98),
+            line("Rp 95.000", left = 300, top = 98),
+            line("Total", left = 40, top = 140),
+            line("Rp 95.000", left = 300, top = 140),
+            line("Bayar", left = 40, top = 170),
+            line("Rp 95.000", left = 300, top = 170),
+            line("Kembali", left = 40, top = 200),
+            line("Rp 0", left = 320, top = 200),
+            // Varian OCR tulisan tangan ("l kg", "i kg", "1kq", "1 ky") + baris terpisah ke bawah
+            line("l kg Camlok Surya", left = 40, top = 250, right = 230, isHandwritten = true),
+            line("133.000", left = 300, top = 282, right = 400, isHandwritten = true),
+            line("i kg Camlok Mild 133.000", left = 40, top = 320, right = 400, isHandwritten = true),
+            line("1kq Surya 16 310.000", left = 40, top = 355, right = 400, isHandwritten = true),
+            line("1 ky Gayam Super 75.000", left = 40, top = 390, right = 400, isHandwritten = true),
+            line("Total = 746.000", left = 240, top = 435, right = 405, isHandwritten = true)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        val scanned = outcome.scannedItems
+
+        assertTrue("Expected valid receipt, issues=${outcome.parsedReceipt.issues}", outcome.parsedReceipt.isValid)
+        assertEquals(5, scanned.size)
+        assertEquals(746_000L, outcome.parsedReceipt.total)
+
+        val hwItems = scanned.drop(1)
+        assertEquals(listOf("kg", "kg", "kg", "kg"), hwItems.map { it.unit })
+        assertTrue(hwItems.all { it.quantity == 1.0 })
+        assertTrue(hwItems.all { it.isHandwritten })
+        assertTrue(hwItems.all { it.needsReview })
+    }
+
+    @Test
+    fun testPostFooterNonItemLinesAreSafelyIgnored() {
+        val lines = listOf(
+            line("VIOLIN 1 X 95.000 Rp 95.000", left = 40, top = 60),
+            line("Total Rp 95.000", left = 40, top = 100),
+            line("Bayar Rp 100.000", left = 40, top = 130),
+            line("Kembali Rp 5.000", left = 40, top = 160),
+            line("Telp: 081234567890", left = 40, top = 210),
+            line("Point Anda: 1.500", left = 40, top = 240),
+            line("Hemat Rp 5.000", left = 40, top = 270),
+            line("olshopin.com/f/2598479", left = 40, top = 300),
+            line("Transfer BCA 1234567890", left = 40, top = 330)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        assertTrue(outcome.parsedReceipt.isValid)
+        assertEquals(1, outcome.scannedItems.size)
+        assertEquals("VIOLIN", outcome.scannedItems[0].name)
     }
 }

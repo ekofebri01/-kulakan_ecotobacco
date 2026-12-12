@@ -6,6 +6,7 @@ import android.net.Uri
 import com.aistudio.ecotobacco.kfzqw.scanner.engine.OcrEngine
 import com.aistudio.ecotobacco.kfzqw.scanner.engine.ReceiptImagePreprocessor
 import com.aistudio.ecotobacco.kfzqw.scanner.model.OcrResult
+import com.aistudio.ecotobacco.kfzqw.scanner.model.ParsedReceipt
 import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedReceiptResult
 import com.aistudio.ecotobacco.kfzqw.scanner.parser.ReceiptParser
 import com.aistudio.ecotobacco.kfzqw.utils.AppLogger
@@ -16,12 +17,14 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Satu-satunya Manajer Pemindaian Nota Belanja (Single Source of Truth).
- * Menyatukan pra-pemrosesan gambar, OCR ML Kit (dengan dual-pass fallback),
- * parsing nota Indonesia single-pass, serta ekstraksi nama toko & tanggal.
+ * Menyatukan pra-pemrosesan gambar (normalisasi bayangan lokal, penguatan tinta biru, deskew),
+ * OCR ML Kit (multi-pass adaptif dengan pelurusan otomatis), parsing nota Indonesia,
+ * serta ekstraksi nama toko & tanggal.
  */
 object ReceiptScannerManager {
 
@@ -31,6 +34,15 @@ object ReceiptScannerManager {
         """\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\.?\s*,?\s*(\d{2,4})\b""".toRegex(RegexOption.IGNORE_CASE),
         """(20[2-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])""".toRegex()
     )
+
+    private data class EvaluatedScan(
+        val ocrResult: OcrResult,
+        val result: ScannedReceiptResult,
+        val parsedReceipt: ParsedReceipt
+    ) {
+        val isMathValid: Boolean get() = parsedReceipt.isValid
+        val validItemCount: Int get() = result.items.count { !it.needsReview }
+    }
 
     suspend fun scanReceipt(context: Context, imageUri: Uri): ScannedReceiptResult = withContext(Dispatchers.IO) {
         var decodedBitmap: Bitmap? = null
@@ -65,48 +77,190 @@ object ReceiptScannerManager {
 
     private suspend fun scanBitmapInternal(sourceBitmap: Bitmap): ScannedReceiptResult {
         var enhancedBitmap: Bitmap? = null
+        var deskewedSource: Bitmap? = null
+        var deskewedEnhanced: Bitmap? = null
+        val hwRegionsToRecycle = mutableListOf<ReceiptImagePreprocessor.HandwritingCropRegion>()
+
         return try {
+            // Pass 1: Citra yang telah dinormalisasi bayangannya & ditingkatkan kontrasnya
             enhancedBitmap = ReceiptImagePreprocessor.enhanceForReceiptOcr(sourceBitmap)
             val enhancedOcr = OcrEngine.recognize(InputImage.fromBitmap(enhancedBitmap, 0))
-            val enhancedResult = if (enhancedOcr.lines.isNotEmpty() || enhancedOcr.fullText.isNotBlank()) {
-                buildScannedResult(enhancedOcr)
+            val enhancedEval = evaluateIfNonEmpty(enhancedOcr)
+            var bestEval = enhancedEval
+
+            // Pass 2 (Deskew otomatis): bila kemiringan dominan >= 1.2°, luruskan bitmap lalu OCR ulang
+            val skewAngle = enhancedOcr.dominantSkewAngle
+            val activeSourceBitmap = if (abs(skewAngle) in 1.2f..20f) {
+                val rotated = ReceiptImagePreprocessor.rotateBitmap(sourceBitmap, -skewAngle)
+                if (rotated !== sourceBitmap) {
+                    deskewedSource = rotated
+                }
+                val straightenedInput = deskewedSource ?: sourceBitmap
+                val straightEnh = ReceiptImagePreprocessor.enhanceForReceiptOcr(straightenedInput)
+                if (straightEnh !== straightenedInput) {
+                    deskewedEnhanced = straightEnh
+                }
+                val deskewedOcr = OcrEngine.recognize(InputImage.fromBitmap(deskewedEnhanced ?: straightenedInput, 0))
+                val deskewedEval = evaluateIfNonEmpty(deskewedOcr)
+                bestEval = selectBetterEvaluation(bestEval, deskewedEval)
+                straightenedInput
             } else {
-                null
+                sourceBitmap
             }
 
-            if (enhancedResult != null && enhancedResult.items.isNotEmpty() && enhancedResult.overallConfidence >= 75) {
-                enhancedResult
-            } else {
-                val rawOcr = OcrEngine.recognize(InputImage.fromBitmap(sourceBitmap, 0))
-                val rawResult = if (rawOcr.lines.isNotEmpty() || rawOcr.fullText.isNotBlank()) {
-                    buildScannedResult(rawOcr)
-                } else {
-                    null
-                }
-                selectBetterResult(enhancedResult, rawResult)
-                    ?: emptyResult("OCR tidak mendeteksi teks pada nota.")
+            // Pass 3 (Raw fallback): jalankan pada citra asli (lurus) bila hasil belum sempurna secara matematis/kejelasan
+            val shouldRunRawPass = bestEval == null ||
+                bestEval.result.items.isEmpty() ||
+                !bestEval.isMathValid ||
+                bestEval.result.overallConfidence < 82 ||
+                bestEval.result.items.any { it.needsReview }
+
+            if (shouldRunRawPass) {
+                val rawOcr = OcrEngine.recognize(InputImage.fromBitmap(activeSourceBitmap, 0))
+                val rawEval = evaluateIfNonEmpty(rawOcr)
+                bestEval = selectBetterEvaluation(bestEval, rawEval)
             }
+
+            // Pass 4 (Offline Handwriting ROI): potong & perjelas zona tulisan tangan (tinta biru / bawah footer),
+            // hapus garis bawah pulpen, tebalkan goresan tipis, upscale 2x, lalu gabungkan hasilnya.
+            val footerBottomY = bestEval?.ocrResult?.lines
+                ?.filter { ReceiptParser.isPrintedFooterOrMetadata(it.text) }
+                ?.maxOfOrNull { it.bottom }
+
+            val hwRegions = ReceiptImagePreprocessor.extractHandwritingRegions(activeSourceBitmap, footerBottomY)
+            hwRegionsToRecycle.addAll(hwRegions)
+
+            if (hwRegions.isNotEmpty()) {
+                val mappedHwLines = mutableListOf<com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine>()
+                for (region in hwRegions) {
+                    val cropOcr = OcrEngine.recognize(InputImage.fromBitmap(region.bitmap, 0))
+                    val invScale = 1f / region.scaleFactor.coerceAtLeast(1f)
+                    for (line in cropOcr.lines) {
+                        val mappedLeft = region.offsetX + ((line.left - region.whitePaddingPx) * invScale).toInt()
+                        val mappedTop = region.offsetY + ((line.top - region.whitePaddingPx) * invScale).toInt()
+                        val mappedRight = region.offsetX + ((line.right - region.whitePaddingPx) * invScale).toInt()
+                        val mappedBottom = region.offsetY + ((line.bottom - region.whitePaddingPx) * invScale).toInt()
+                        mappedHwLines.add(
+                            line.copy(
+                                left = mappedLeft.coerceAtLeast(0),
+                                top = mappedTop.coerceAtLeast(0),
+                                right = mappedRight.coerceAtLeast(mappedLeft + 1),
+                                bottom = mappedBottom.coerceAtLeast(mappedTop + 1),
+                                isHandwritten = true
+                            )
+                        )
+                    }
+                }
+
+                if (mappedHwLines.isNotEmpty()) {
+                    val baseLines = bestEval?.ocrResult?.lines.orEmpty()
+                    val mergedLines = mergeHandwritingLines(baseLines, mappedHwLines)
+                    val mergedText = ReceiptParser.groupIntoRows(mergedLines)
+                        .joinToString("\n") { ReceiptParser.rowText(it) }
+                        .ifBlank { bestEval?.ocrResult?.fullText.orEmpty() }
+                    val mergedOcr = OcrResult(
+                        fullText = mergedText,
+                        lines = mergedLines,
+                        dominantSkewAngle = bestEval?.ocrResult?.dominantSkewAngle ?: 0f
+                    )
+                    val mergedEval = evaluateIfNonEmpty(mergedOcr)
+                    bestEval = selectBetterEvaluation(bestEval, mergedEval)
+                }
+            }
+
+            bestEval?.result ?: emptyResult("OCR tidak mendeteksi teks pada nota.")
         } finally {
-            if (enhancedBitmap != null && enhancedBitmap !== sourceBitmap && !enhancedBitmap.isRecycled) {
-                enhancedBitmap.recycle()
+            hwRegionsToRecycle.forEach { reg ->
+                if (!reg.bitmap.isRecycled) {
+                    reg.bitmap.recycle()
+                }
+            }
+            listOf(enhancedBitmap, deskewedEnhanced, deskewedSource).forEach { bmp ->
+                if (bmp != null && bmp !== sourceBitmap && !bmp.isRecycled) {
+                    bmp.recycle()
+                }
             }
         }
     }
 
-    private fun selectBetterResult(primary: ScannedReceiptResult?, secondary: ScannedReceiptResult?): ScannedReceiptResult? {
+    private fun mergeHandwritingLines(
+        baseLines: List<com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine>,
+        hwLines: List<com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine>
+    ): List<com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine> {
+        if (baseLines.isEmpty()) return hwLines
+
+        // Jangan timpa baris cetak footer/metadata yang sudah jelas terbaca di pass penuh
+        val filteredHw = hwLines.filterNot { hw ->
+            ReceiptParser.isPrintedFooterOrMetadata(hw.text) && baseLines.any { base ->
+                ReceiptParser.isPrintedFooterOrMetadata(base.text) && overlapsSignificantly(base, hw)
+            }
+        }
+
+        val keptBase = baseLines.filterNot { base ->
+            !ReceiptParser.isPrintedFooterOrMetadata(base.text) &&
+                filteredHw.any { hw -> overlapsSignificantly(base, hw) }
+        }
+
+        return keptBase + filteredHw
+    }
+
+    private fun overlapsSignificantly(
+        a: com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine,
+        b: com.aistudio.ecotobacco.kfzqw.scanner.model.OcrLine
+    ): Boolean {
+        val interLeft = maxOf(a.left, b.left)
+        val interTop = maxOf(a.top, b.top)
+        val interRight = minOf(a.right, b.right)
+        val interBottom = minOf(a.bottom, b.bottom)
+        if (interRight <= interLeft || interBottom <= interTop) return false
+
+        val minH = minOf(maxOf(1, a.bottom - a.top), maxOf(1, b.bottom - b.top)).toFloat()
+        val minW = minOf(maxOf(1, a.right - a.left), maxOf(1, b.right - b.left)).toFloat()
+        val vRatio = (interBottom - interTop) / minH
+        val hRatio = (interRight - interLeft) / minW
+        return vRatio >= 0.40f && hRatio >= 0.30f
+    }
+
+    private fun evaluateIfNonEmpty(ocrResult: OcrResult): EvaluatedScan? {
+        if (ocrResult.lines.isEmpty() && ocrResult.fullText.isBlank()) return null
+        return buildEvaluatedScan(ocrResult)
+    }
+
+    private fun selectBetterEvaluation(primary: EvaluatedScan?, secondary: EvaluatedScan?): EvaluatedScan? {
         if (primary == null) return secondary
         if (secondary == null) return primary
-        val primaryValidCount = primary.items.count { !it.needsReview }
-        val secondaryValidCount = secondary.items.count { !it.needsReview }
+
+        val pItems = primary.result.items.size
+        val sItems = secondary.result.items.size
+        val pValidMath = primary.isMathValid
+        val sValidMath = secondary.isMathValid
+        val pHwItems = primary.result.items.count { it.isHandwritten }
+        val sHwItems = secondary.result.items.count { it.isHandwritten }
+
         return when {
-            secondary.items.size > primary.items.size -> secondary
-            secondary.items.size == primary.items.size && secondaryValidCount > primaryValidCount -> secondary
-            secondary.items.size == primary.items.size && secondary.overallConfidence > primary.overallConfidence + 5 -> secondary
+            // Prioritaskan hasil yang lolos validasi total matematis & tidak kehilangan item
+            sValidMath && !pValidMath && sItems >= pItems -> secondary
+            pValidMath && !sValidMath && pItems >= sItems -> primary
+            // Pilih yang mendeteksi lebih banyak item valid (bebas flag review)
+            secondary.validItemCount > primary.validItemCount -> secondary
+            primary.validItemCount > secondary.validItemCount -> primary
+            // Jika jumlah item valid sama, pilih total item lebih banyak (mis. tambahan tulisan tangan terdeteksi)
+            sItems > pItems -> secondary
+            pItems > sItems -> primary
+            // Jika jumlah item sama, prioritaskan yang mengenali item tulisan tangan secara eksplisit
+            sHwItems > pHwItems && sValidMath >= pValidMath -> secondary
+            // Terakhir, pilih yang valid matematis atau confidence lebih tinggi
+            sValidMath && !pValidMath -> secondary
+            pValidMath && !sValidMath -> primary
+            secondary.result.overallConfidence > primary.result.overallConfidence + 4 -> secondary
             else -> primary
         }
     }
 
-    fun buildScannedResult(ocrResult: OcrResult): ScannedReceiptResult {
+    fun buildScannedResult(ocrResult: OcrResult): ScannedReceiptResult =
+        buildEvaluatedScan(ocrResult).result
+
+    private fun buildEvaluatedScan(ocrResult: OcrResult): EvaluatedScan {
         val outcome = ReceiptParser.parseWithDetails(ocrResult.lines)
         val items = outcome.scannedItems
         val detailed = outcome.parsedReceipt
@@ -119,6 +273,7 @@ object ReceiptScannerManager {
         val shopAddress = extractShopAddress(rows, shopName)
         val detectedDate = findDateMatch(ocrResult.fullText)
         val avgConf = if (items.isEmpty()) 0 else items.map { (it.confidence * 100f).roundToInt().coerceIn(0, 100) }.average().roundToInt()
+        val hwCount = items.count { it.isHandwritten }
 
         val report = buildString {
             appendLine("--- RECEIPT PARSING REPORT ---")
@@ -127,7 +282,7 @@ object ReceiptScannerManager {
                 SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(it))
             } ?: "Tidak terdeteksi"
             appendLine("Tanggal: $dateStr")
-            appendLine("Item Terdeteksi: ${items.size}")
+            appendLine("Item Terdeteksi: ${items.size}" + if (hwCount > 0) " ($hwCount tulisan tangan)" else "")
             appendLine("Rata-rata Akurasi: $avgConf%")
             if (detailed.total != null) appendLine("Total Nota: Rp ${detailed.total}")
             if (detailed.issues.isNotEmpty()) {
@@ -137,13 +292,14 @@ object ReceiptScannerManager {
             appendLine()
             items.forEachIndexed { i, it ->
                 val confPct = (it.confidence * 100f).roundToInt().coerceIn(0, 100)
-                appendLine("${i + 1}. ${it.name} | ${it.quantity} ${it.unit} x ${it.price.toLong()} ($confPct%)")
+                val hwTag = if (it.isHandwritten) " [TULISAN TANGAN]" else ""
+                appendLine("${i + 1}. ${it.name} | ${it.quantity} ${it.unit} x ${it.price.toLong()} ($confPct%)$hwTag")
             }
         }
 
-        AppLogger.i("ReceiptScannerManager", "Scan selesai: ${items.size} item, conf=$avgConf%")
+        AppLogger.i("ReceiptScannerManager", "Scan selesai: ${items.size} item (hw=$hwCount), conf=$avgConf%, validMath=${detailed.isValid}")
 
-        return ScannedReceiptResult(
+        val scannedResult = ScannedReceiptResult(
             items = items,
             date = detectedDate,
             shopName = shopName,
@@ -151,6 +307,7 @@ object ReceiptScannerManager {
             overallConfidence = avgConf,
             parsingReport = report
         )
+        return EvaluatedScan(ocrResult = ocrResult, result = scannedResult, parsedReceipt = detailed)
     }
 
     private fun emptyResult(message: String): ScannedReceiptResult = ScannedReceiptResult(

@@ -7,16 +7,18 @@ import com.aistudio.ecotobacco.kfzqw.scanner.model.ReceiptItem
 import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedItem
 import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.math.tan
 
 /**
  * Parser Khusus Struk/Nota Belanja Indonesia.
- * Mendukung dua format nota sekaligus:
+ * Mendukung:
  * 1. Format Kasir 2-Baris: Baris nama item, diikuti baris "qty [satuan] x harga_satuan Rp subtotal"
  *    (toleran salah baca OCR seperti O/o -> 0, l/I -> 1, Rp -> Ro/Rb).
- * 2. Format 1-Baris: "Nama Produk  [Qty] [Satuan] [x] [Harga Satuan] [Total]"
- *
- * Menyusun ulang baris berdasarkan titik tengah bounding box (tidak bergantung urutan block OCR),
- * mengekstrak Total/Bayar/Kembali, serta memvalidasi konsistensi matematis nota.
+ * 2. Format 1-Baris: "Nama Produk [Qty] [Satuan] [x] [Harga Satuan] [Total]" maupun "[Qty] [Satuan] [Nama Produk] [Total]".
+ * 3. Kompensasi otomatis kemiringan nota (deskew berbasis sudut OCR & kalibrasi kolom harga) serta
+ *    perbaikan token harga kanan yang tertarik ke baris atas/bawah saat struk melengkung/miring.
+ * 4. Catatan item tulisan tangan tambahan di bawah footer tercetak (mis. "1 kg Camlok Surya 133.000")
+ *    beserta pembacaan grand total tulisan tangan yang diperbarui.
  */
 object ReceiptParser {
 
@@ -30,9 +32,25 @@ object ReceiptParser {
         "liter", "ltr", "l", "pcs", "pc", "biji", "buah", "unit"
     )
 
+    private val UNIT_OCR_ALIASES = mapOf(
+        "kq" to "kg",
+        "k9" to "kg",
+        "ky" to "kg",
+        "ks" to "kg",
+        "lq" to "kg",
+        "kg." to "kg",
+        "0ns" to "ons",
+        "pc5" to "pcs",
+        "pk" to "pak",
+        "bl" to "bal",
+        "slp" to "slop",
+        "bks." to "bks",
+        "gr." to "gr"
+    )
+
     // Angka yang sering menjadi bagian dari nama merek produk (terutama rokok di Indonesia)
     private val KNOWN_BRAND_NUMBERS = setOf(
-        "12", "16", "20", "24", "50", "76", "100", "234", "555", "777"
+        "8", "12", "16", "20", "24", "50", "76", "100", "234", "555", "777"
     )
 
     // Pola baris harga kasir 2-baris:
@@ -48,9 +66,9 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Baris kanan terpisah saat struk agak miring: "Rp 133.000" (+ opsional coretan centang)
+    // Baris kanan terpisah saat struk agak miring: "Rp 133.000" (+ opsional coretan centang/garis bawah pulpen)
     private val SPLIT_RIGHT_PRICE_ROW = Regex(
-        """^(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:\s+(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
+        """^[\-_–—=~\s]*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:[\-_–—=~\s]*(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -61,7 +79,7 @@ object ReceiptParser {
     )
 
     // Regex pola pemisah dekoratif (garis putus-putus atau strip pada nota, termasuk titik/koma acak)
-    private val SEPARATOR_REGEX = Regex("""^[\-=_*.#~,:\s]{3,}$""")
+    private val SEPARATOR_REGEX = Regex("""^[\-–—−=_*.#~,:·•\s]{3,}$""")
 
     // Regex kata kunci summary / transaksi non-item
     private val SUMMARY_ROW_REGEX = Regex(
@@ -81,33 +99,115 @@ object ReceiptParser {
         "POWERED BY", "LINK KRITIK", "KRITIK DAN SARAN", "WWW.", "HTTP://", "HTTPS://", ".CO.ID", ".COM/"
     )
 
+    private val POST_FOOTER_NON_ITEM_WORDS = listOf(
+        "POIN", "POINT", "SALDO", "MEMBER", "HEMAT", "REKENING", "NO REK", "BCA", "BRI", "BNI", "MANDIRI",
+        "INSTAGRAM", "FACEBOOK", "TIKTOK", "TWITTER", "SHOPEE", "TOKOPEDIA", "BUKALAPAK", "LAZADA",
+        "CATATAN", "KETERANGAN", "ALAMAT", "JL.", "JLN.", "GARANSI", "RETUR", "COMPLAIN", "KOMPLAIN",
+        "SARAN", "KRITIK", "FOLLOW", "KUNJUNGI", "SILAKAN", "HARAP", "PERIKSA", "BARANG YANG SUDAH"
+    )
+
+    private val DOMAIN_REGEX = Regex("""\b[a-z0-9-]+\.(?:com|co\.id|id|net|org|io|xyz)\b""", RegexOption.IGNORE_CASE)
     private val RECEIPT_NUMBER_ROW_REGEX = Regex("""^NO[.:#\s-]*[A-Z0-9]+[-/][A-Z0-9-]+$""", RegexOption.IGNORE_CASE)
     private val DATE_LINE_REGEX = Regex("""\b(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b""")
     private val TIME_LINE_REGEX = Regex("""\b\d{1,2}:\d{2}(:\d{2})?\b""")
     private val LONG_CODE_ONLY_REGEX = Regex("""^\d{8,}$""")
     private val LEADING_INDEX_REGEX = Regex("""^\d{1,2}[.)]$""")
 
-    // ---------- 1. Susun ulang baris dari koordinat ----------
+    // ---------- 1. Susun ulang baris dari koordinat (dengan deskew otomatis) ----------
 
     fun groupIntoRows(lines: List<OcrLine>): List<List<OcrLine>> = groupLinesIntoRows(lines)
 
+    private fun lineCenterY(line: OcrLine): Double = (line.top + line.bottom) / 2.0
+    private fun lineCenterX(line: OcrLine): Double = (line.left + line.right) / 2.0
+    private fun lineHeight(line: OcrLine): Int = maxOf(1, line.bottom - line.top)
+
+    private fun estimateSkewSlope(lines: List<OcrLine>): Double {
+        if (lines.size < 2) return 0.0
+
+        // Sumber 1: Sudut kemiringan eksplisit dari ML Kit cornerPoints
+        val angleSlopes = lines.mapNotNull { line ->
+            val w = line.right - line.left
+            if (w >= 40 && abs(line.angle) in 0.6f..25f) {
+                tan(Math.toRadians(line.angle.toDouble()))
+            } else {
+                null
+            }
+        }
+        if (angleSlopes.size >= 2) {
+            val sorted = angleSlopes.sorted()
+            return sorted[sorted.size / 2].coerceIn(-0.45, 0.45)
+        }
+
+        // Sumber 2: Kalibrasi matematis pasangan kiri "qty x harga" <-> kanan "Rp subtotal"
+        val avgH = lines.map { lineHeight(it) }.average().coerceAtLeast(14.0)
+        val leftCandidates = lines.mapNotNull { line ->
+            val txt = normalizeRowText(line.text)
+            val m = SPLIT_LEFT_QTY_PRICE_ROW.find(txt) ?: return@mapNotNull null
+            val qty = toOcrQuantity(m.groupValues[1]) ?: return@mapNotNull null
+            val unitPrice = toAmount(m.groupValues[3]) ?: return@mapNotNull null
+            if (qty <= 0.0) return@mapNotNull null
+            Triple(line, (qty * unitPrice).roundToLong(), txt)
+        }
+        val rightCandidates = lines.mapNotNull { line ->
+            val txt = normalizeRowText(line.text)
+            val m = SPLIT_RIGHT_PRICE_ROW.find(txt) ?: return@mapNotNull null
+            val amt = toAmount(m.groupValues[1]) ?: return@mapNotNull null
+            line to amt
+        }
+
+        val pairSlopes = mutableListOf<Double>()
+        for ((leftLine, expectedSub, _) in leftCandidates) {
+            val leftY = lineCenterY(leftLine)
+            val leftX = lineCenterX(leftLine)
+            val match = rightCandidates
+                .filter { (rightLine, amt) ->
+                    rightLine.left >= leftLine.right - 10 &&
+                        (lineCenterX(rightLine) - leftX) >= 40.0 &&
+                        abs(lineCenterY(rightLine) - leftY) <= maxOf(34.0, avgH * 2.4) &&
+                        abs(expectedSub - amt) <= maxOf(100L, (expectedSub * 0.03).toLong())
+                }
+                .minByOrNull { (rightLine, _) -> abs(lineCenterY(rightLine) - leftY) }
+
+            if (match != null) {
+                val (rightLine, _) = match
+                val dx = lineCenterX(rightLine) - leftX
+                val dy = lineCenterY(rightLine) - leftY
+                val slope = dy / dx
+                if (abs(slope) <= 0.45) {
+                    pairSlopes.add(slope)
+                }
+            }
+        }
+
+        if (pairSlopes.size >= 2) {
+            val sorted = pairSlopes.sorted()
+            val medianSlope = sorted[sorted.size / 2]
+            return if (abs(medianSlope) >= 0.012) medianSlope else 0.0
+        }
+        return 0.0
+    }
+
     fun groupLinesIntoRows(lines: List<OcrLine>): List<List<OcrLine>> {
         if (lines.isEmpty()) return emptyList()
-        val sorted = lines.sortedBy { (it.top + it.bottom) / 2.0 }
+
+        val slope = estimateSkewSlope(lines)
+        fun deskewedY(line: OcrLine): Double = lineCenterY(line) - slope * lineCenterX(line)
+
+        val sorted = lines.sortedBy { deskewedY(it) }
         val rows = mutableListOf<MutableList<OcrLine>>()
 
         for (line in sorted) {
-            val lineCenterY = (line.top + line.bottom) / 2.0
+            val lineY = deskewedY(line)
 
             var bestRow: MutableList<OcrLine>? = null
             var minDiff = Double.MAX_VALUE
 
             for (row in rows) {
-                val rowAvgHeight = row.map { maxOf(1, it.bottom - it.top) }.average()
-                val rowCenterY = row.map { (it.top + it.bottom) / 2.0 }.average()
-                val diff = abs(rowCenterY - lineCenterY)
+                val rowAvgHeight = row.map { lineHeight(it) }.average()
+                val rowY = row.map { deskewedY(it) }.average()
+                val diff = abs(rowY - lineY)
 
-                // Toleransi adaptif: 65% dari tinggi baris, minimum 10px agar nota sedikit miring tetap sejajar
+                // Toleransi adaptif: 65% dari tinggi baris
                 val dynamicTolerance = maxOf(10.0, rowAvgHeight * 0.65)
 
                 if (diff <= dynamicTolerance && diff < minDiff) {
@@ -124,28 +224,44 @@ object ReceiptParser {
         }
 
         val orderedRows = rows
-            .sortedBy { row -> row.map { (it.top + it.bottom) / 2.0 }.average() }
+            .sortedBy { row -> row.map { deskewedY(it) }.average() }
             .map { row -> row.sortedBy { it.left }.toMutableList() }
             .toMutableList()
 
-        // Post-pass untuk struk miring: gabungkan baris "qty x harga" di kiri dengan "Rp subtotal" terpisah di kanan
+        // Post-pass 1: Kembalikan token harga kanan yang sempat tertarik ke baris nama/garis pemisah di atasnya
+        repairStolenRightPrices(orderedRows)
+
+        // Post-pass 2: Gabungkan baris "qty x harga" di kiri dengan "Rp subtotal" terpisah di kanan
         var idx = 0
         while (idx < orderedRows.size) {
             val current = orderedRows[idx]
             val currentText = normalizeRowText(rowText(current))
-            if (SPLIT_LEFT_QTY_PRICE_ROW.matches(currentText)) {
-                val currentCenterY = current.map { (it.top + it.bottom) / 2.0 }.average()
-                val currentAvgH = current.map { maxOf(1, it.bottom - it.top) }.average()
+            val leftMatch = SPLIT_LEFT_QTY_PRICE_ROW.find(currentText)
+            if (leftMatch != null) {
+                val currentY = current.map { deskewedY(it) }.average()
+                val currentAvgH = current.map { lineHeight(it) }.average()
                 val currentMaxRight = current.maxOf { it.right }
+                val qty = toOcrQuantity(leftMatch.groupValues[1])
+                val unitPrice = toAmount(leftMatch.groupValues[3])
+                val expectedSub = if (qty != null && unitPrice != null) (qty * unitPrice).roundToLong() else null
 
-                val candidateIdx = listOf(idx + 1, idx - 1).firstOrNull { adj ->
-                    if (adj !in orderedRows.indices) return@firstOrNull false
+                val candidates = listOf(idx + 1, idx - 1).filter { adj ->
+                    if (adj !in orderedRows.indices) return@filter false
                     val adjRow = orderedRows[adj]
                     val adjText = normalizeRowText(rowText(adjRow))
-                    if (!SPLIT_RIGHT_PRICE_ROW.matches(adjText)) return@firstOrNull false
+                    if (!SPLIT_RIGHT_PRICE_ROW.matches(adjText)) return@filter false
                     val adjMinLeft = adjRow.minOf { it.left }
-                    val adjCenterY = adjRow.map { (it.top + it.bottom) / 2.0 }.average()
-                    adjMinLeft > currentMaxRight && abs(adjCenterY - currentCenterY) <= maxOf(18.0, currentAvgH * 1.45)
+                    val adjY = adjRow.map { deskewedY(it) }.average()
+                    adjMinLeft >= currentMaxRight - 10 && abs(adjY - currentY) <= maxOf(22.0, currentAvgH * 1.65)
+                }
+
+                val candidateIdx = if (candidates.size > 1 && expectedSub != null) {
+                    candidates.firstOrNull { adj ->
+                        val amt = toAmount(rowText(orderedRows[adj]))
+                        amt != null && abs(expectedSub - amt) <= maxOf(100L, (expectedSub * 0.03).toLong())
+                    } ?: candidates.first()
+                } else {
+                    candidates.firstOrNull()
                 }
 
                 if (candidateIdx != null) {
@@ -159,6 +275,64 @@ object ReceiptParser {
         }
 
         return orderedRows
+    }
+
+    private fun repairStolenRightPrices(orderedRows: MutableList<MutableList<OcrLine>>) {
+        var idx = 0
+        while (idx < orderedRows.size) {
+            val row = orderedRows[idx]
+            if (row.size >= 2) {
+                val tailLine = row.last()
+                val tailText = normalizeRowText(tailLine.text)
+                val rightMatch = SPLIT_RIGHT_PRICE_ROW.find(tailText)
+                val tailAmount = rightMatch?.let { toAmount(it.groupValues[1]) }
+                val fullText = normalizeRowText(rowText(row))
+                val prefixText = normalizeRowText(row.dropLast(1).joinToString(" ") { it.text.trim() })
+
+                if (rightMatch != null && tailAmount != null &&
+                    !TWO_LINE_QTY_ROW.matches(fullText) &&
+                    !SPLIT_LEFT_QTY_PRICE_ROW.matches(fullText)
+                ) {
+                    // Kasus A: Garis pemisah "-------- Rp 1.091.000" menarik harga milik baris Footer ("Total") tepat di bawahnya
+                    if (SEPARATOR_REGEX.matches(prefixText) && idx + 1 < orderedRows.size) {
+                        val nextRow = orderedRows[idx + 1]
+                        val nextText = normalizeRowText(rowText(nextRow))
+                        if (FOOTER_REGEX.containsMatchIn(nextText) && lastAmount(nextText) == null) {
+                            row.removeAt(row.lastIndex)
+                            nextRow.add(tailLine)
+                            nextRow.sortBy { it.left }
+                            idx++
+                            continue
+                        }
+                    }
+
+                    // Kasus B: Baris nama item ("BUFFALO KUNING Rp 87.000") menarik subtotal dari "2 X 43,500" di baris tetangga
+                    val prefixIsTextHeader = !FOOTER_REGEX.containsMatchIn(prefixText) &&
+                        !SUMMARY_ROW_REGEX.containsMatchIn(prefixText.uppercase()) &&
+                        !SPLIT_LEFT_QTY_PRICE_ROW.matches(prefixText)
+                    if (prefixIsTextHeader) {
+                        val targetIdx = listOf(idx + 1, idx - 1).firstOrNull { adj ->
+                            if (adj !in orderedRows.indices) return@firstOrNull false
+                            val adjRow = orderedRows[adj]
+                            val adjText = normalizeRowText(rowText(adjRow))
+                            val leftMatch = SPLIT_LEFT_QTY_PRICE_ROW.find(adjText) ?: return@firstOrNull false
+                            val qty = toOcrQuantity(leftMatch.groupValues[1]) ?: return@firstOrNull false
+                            val unitPrice = toAmount(leftMatch.groupValues[3]) ?: return@firstOrNull false
+                            val expectedSub = (qty * unitPrice).roundToLong()
+                            val adjMaxRight = adjRow.maxOf { it.right }
+                            tailLine.left >= adjMaxRight - 10 &&
+                                abs(expectedSub - tailAmount) <= maxOf(100L, (expectedSub * 0.03).toLong())
+                        }
+                        if (targetIdx != null) {
+                            row.removeAt(row.lastIndex)
+                            orderedRows[targetIdx].add(tailLine)
+                            orderedRows[targetIdx].sortBy { it.left }
+                        }
+                    }
+                }
+            }
+            idx++
+        }
     }
 
     fun rowText(row: List<OcrLine>): String =
@@ -182,6 +356,15 @@ object ReceiptParser {
             .replace('l', '1').replace('I', '1')
             .replace('S', '5').replace('s', '5')
             .replace('B', '8')
+    }
+
+    private fun normalizeUnitOcrQtyNumber(raw: String): Double? {
+        val cleaned = raw
+            .trim()
+            .replace('O', '0').replace('o', '0')
+            .replace('l', '1').replace('I', '1').replace('i', '1').replace('!', '1').replace('|', '1')
+            .replace(',', '.')
+        return cleaned.toDoubleOrNull()
     }
 
     /**
@@ -243,25 +426,33 @@ object ReceiptParser {
         val rows = groupLinesIntoRows(lines)
         val scannedItems = mutableListOf<ScannedItem>()
         val receiptItems = mutableListOf<ReceiptItem>()
+        val postFooterItems = mutableListOf<ScannedItem>()
+        val postFooterStandaloneAmounts = mutableListOf<Long>()
         val issues = mutableListOf<String>()
 
         var subtotalFromFooter: Long? = null
-        var total: Long? = null
+        var printedFooterTotal: Long? = null
+        var revisedFooterTotal: Long? = null
         var paid: Long? = null
         var change: Long? = null
 
         var prevNameText: String? = null
         var prevNameConf: Float? = null
+        var prevNameHandwritten = false
         var inFooter = false
 
-        for (rowIndex in rows.indices) {
+        var rowIndex = 0
+        while (rowIndex < rows.size) {
             val row = rows[rowIndex]
             val text = rowText(row)
-            if (text.isBlank()) continue
-            if (SEPARATOR_REGEX.matches(text)) continue
+            if (text.isBlank() || SEPARATOR_REGEX.matches(text)) {
+                rowIndex++
+                continue
+            }
 
             val rowConfMin = row.mapNotNull { it.confidence }.minOrNull()
             val rowConfAvg = row.mapNotNull { it.confidence }.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: 0.85f
+            val rowHasHandwriting = row.any { it.isHandwritten }
 
             // Cek footer transaksi terlebih dahulu (Total / Subtotal / Bayar / Kembali)
             val footerMatch = FOOTER_REGEX.find(text)
@@ -269,126 +460,257 @@ object ReceiptParser {
                 inFooter = true
                 prevNameText = null
                 prevNameConf = null
+                prevNameHandwritten = false
                 val amount = lastAmount(text.substring(footerMatch.value.length))
                 when (footerMatch.groupValues[1].lowercase().replace(Regex("\\s+"), "")) {
                     "subtotal" -> if (subtotalFromFooter == null) subtotalFromFooter = amount
-                    "total", "grandtotal" -> total = amount ?: total
+                    "total", "grandtotal" -> {
+                        if (printedFooterTotal == null && paid == null && postFooterItems.isEmpty()) {
+                            printedFooterTotal = amount
+                        } else if (amount != null) {
+                            revisedFooterTotal = amount
+                        }
+                    }
                     "bayar", "tunai", "cash" -> paid = amount ?: paid
                     "kembali", "kembalian" -> change = amount ?: change
                 }
+                rowIndex++
+                continue
+            }
+
+            // Abaikan baris metadata, ringkasan, atau header kolom tabel
+            if (shouldIgnoreNonFooterMetadata(text) || (inFooter && isPostFooterNonItemText(text))) {
+                prevNameText = null
+                prevNameConf = null
+                prevNameHandwritten = false
+                rowIndex++
                 continue
             }
 
             if (inFooter) {
-                // Tetap cek jika ada baris Bayar/Kembali/Grand Total setelah baris footer sebelumnya
-                continue
-            }
+                if (SUMMARY_ROW_REGEX.containsMatchIn(text.uppercase())) {
+                    prevNameText = null
+                    prevNameConf = null
+                    prevNameHandwritten = false
+                    rowIndex++
+                    continue
+                }
 
-            // Abaikan baris metadata atau header kolom tabel
-            if (shouldIgnoreNonFooterMetadata(text)) {
-                prevNameText = null
-                prevNameConf = null
+                // Cek angka standalone di bawah footer (mis. grand total tulisan tangan "1.224.000" atau "--- 1.224.000")
+                val standalonePrice = SPLIT_RIGHT_PRICE_ROW.find(text)?.let { toAmount(it.groupValues[1]) }
+                if (standalonePrice != null && standalonePrice >= 1000L && text.none { it.isLetter() && it !in setOf('R', 'r', 'p', 'P', 'o', 'O', 'b', 'B', 'd', 'D', 'v', 'V', 'm', 'M', 'n', 'N') }) {
+                    postFooterStandaloneAmounts += standalonePrice
+                    rowIndex++
+                    continue
+                }
+
+                // Coba baca catatan tambahan 2-baris setelah footer
+                val twoLineMatchPost = TWO_LINE_QTY_ROW.find(text)
+                if (twoLineMatchPost != null && !prevNameText.isNullOrBlank()) {
+                    val item = parseTwoLineItem(
+                        name = prevNameText!!,
+                        prevNameConf = prevNameConf,
+                        rowConfMin = rowConfMin,
+                        rowConfAvg = rowConfAvg,
+                        match = twoLineMatchPost,
+                        rawText = text,
+                        issues = issues,
+                        isHandwritten = true
+                    )
+                    if (item != null && isValidPostFooterItem(item.first, "$prevNameText $text")) {
+                        val flagged = markHandwrittenForReview(item.first)
+                        scannedItems += flagged
+                        receiptItems += item.second.copy(lowConfidence = true)
+                        postFooterItems += flagged
+                    }
+                    prevNameText = null
+                    prevNameConf = null
+                    prevNameHandwritten = false
+                    rowIndex++
+                    continue
+                }
+
+                // Coba gabungkan jika item tulisan tangan terpisah antara nama ("1 kg Camlok Surya") dan nominal kanan ("133.000")
+                var candidateRow = row
+                var candidateText = text
+                var consumedNext = false
+                val directItem = parseRowToScannedItem(row, text)
+                if (directItem == null && text.any { it.isLetter() } && rowIndex + 1 < rows.size) {
+                    val nextRow = rows[rowIndex + 1]
+                    val nextText = rowText(nextRow)
+                    val nextStandalone = SPLIT_RIGHT_PRICE_ROW.find(nextText)?.let { toAmount(it.groupValues[1]) }
+                    if (nextStandalone != null && nextStandalone >= 1000L) {
+                        val combinedText = "$text $nextText"
+                        val combinedRow = (row + nextRow).sortedBy { it.left }
+                        val combinedItem = parseRowToScannedItem(combinedRow, combinedText)
+                        if (combinedItem != null && isValidPostFooterItem(combinedItem, combinedText)) {
+                            candidateRow = combinedRow
+                            candidateText = combinedText
+                            consumedNext = true
+                        }
+                    }
+                }
+
+                val resolvedPostItem = directItem ?: if (consumedNext) parseRowToScannedItem(candidateRow, candidateText) else null
+                if (resolvedPostItem != null && isValidPostFooterItem(resolvedPostItem, candidateText)) {
+                    val flaggedItem = markHandwrittenForReview(resolvedPostItem)
+                    scannedItems += flaggedItem
+                    receiptItems += ReceiptItem(
+                        name = flaggedItem.name,
+                        qty = flaggedItem.quantity.toInt().coerceAtLeast(1),
+                        unitPrice = flaggedItem.unitPrice.roundToLong(),
+                        subtotal = flaggedItem.totalPrice.roundToLong(),
+                        lowConfidence = true
+                    )
+                    postFooterItems += flaggedItem
+                    prevNameText = null
+                    prevNameConf = null
+                    prevNameHandwritten = false
+                    if (consumedNext) rowIndex++
+                } else if (!shouldIgnoreRow(text) && !isPostFooterNonItemText(text) && text.count { it.isLetter() } >= 2) {
+                    prevNameText = text
+                    prevNameConf = rowConfMin ?: rowConfAvg
+                    prevNameHandwritten = rowHasHandwriting || true
+                } else {
+                    prevNameText = null
+                    prevNameConf = null
+                    prevNameHandwritten = false
+                }
+
+                rowIndex++
                 continue
             }
 
             // 1) Coba cocokkan pola kasir 2-baris: baris ini "1 x 133.000 Rp 133.000" untuk nama di baris sebelumnya
             val twoLineMatch = TWO_LINE_QTY_ROW.find(text)
             if (twoLineMatch != null) {
-                val rawQty = twoLineMatch.groupValues[1]
-                val rawUnit = twoLineMatch.groupValues[2].takeIf { it.isNotBlank() }
-                val rawUnitPrice = twoLineMatch.groupValues[3]
-                val rawSubtotal = twoLineMatch.groupValues[4]
+                val parsedPair = parseTwoLineItem(
+                    name = prevNameText,
+                    prevNameConf = prevNameConf,
+                    rowConfMin = rowConfMin,
+                    rowConfAvg = rowConfAvg,
+                    match = twoLineMatch,
+                    rawText = text,
+                    issues = issues,
+                    isHandwritten = rowHasHandwriting || prevNameHandwritten
+                )
+                if (parsedPair != null) {
+                    scannedItems += parsedPair.first
+                    receiptItems += parsedPair.second
+                }
+                prevNameText = null
+                prevNameConf = null
+                prevNameHandwritten = false
+                rowIndex++
+                continue
+            }
 
-                val qty = toOcrQuantity(rawQty)
-                val matchedUnit = matchKnownUnit(rawUnit)
-                val unitPrice = toAmount(rawUnitPrice)
-                val sub = toAmount(rawSubtotal)
-                val name = prevNameText
-
-                if (qty == null || qty <= 0.0 || unitPrice == null || sub == null) {
-                    issues += "Angka tidak terbaca: \"$text\""
-                } else if (name.isNullOrBlank()) {
-                    issues += "Baris harga tanpa nama item: \"$text\""
-                } else if (rawUnit != null && matchedUnit == null) {
-                    issues += "Satuan tidak dikenal pada baris harga: \"$text\""
-                } else {
-                    val low = (rowConfMin ?: 1f) < LOW_CONF || (prevNameConf ?: 1f) < LOW_CONF
-                    val expectedSub = (qty * unitPrice).roundToLong()
-                    val mathMismatch = abs(expectedSub - sub) > maxOf(100L, (expectedSub * 0.03).toLong())
+            // Fallback: baris qty x harga tanpa subtotal kanan (mis. tepi kanan terpotong)
+            val leftSplitMatch = SPLIT_LEFT_QTY_PRICE_ROW.find(text)
+            if (leftSplitMatch != null && !prevNameText.isNullOrBlank()) {
+                val qty = toOcrQuantity(leftSplitMatch.groupValues[1])
+                val matchedUnit = matchKnownUnit(leftSplitMatch.groupValues[2].takeIf { it.isNotBlank() })
+                val unitPrice = toAmount(leftSplitMatch.groupValues[3])
+                if (qty != null && qty > 0.0 && unitPrice != null && unitPrice > 0L) {
+                    val sub = (qty * unitPrice).roundToLong()
                     val effectiveConf = listOfNotNull(rowConfAvg, prevNameConf).minOrNull() ?: rowConfAvg
-
-                    val reasons = mutableListOf<String>()
-                    if (low) reasons += "Confidence OCR rendah (${(effectiveConf * 100).toInt()}%)"
-                    if (mathMismatch) {
-                        reasons += "$name: $qty x $unitPrice != $sub"
-                        issues += "$name: ${qty.toInt()} x $unitPrice != $sub"
-                    }
-
+                    val isHw = rowHasHandwriting || prevNameHandwritten
                     scannedItems += ScannedItem(
-                        name = name,
+                        name = prevNameText!!,
                         quantity = qty,
                         unit = matchedUnit ?: "unit",
                         unitPrice = unitPrice.toDouble(),
                         totalPrice = sub.toDouble(),
-                        needsReview = low || mathMismatch,
-                        reviewReason = reasons.takeIf { it.isNotEmpty() }?.joinToString("; "),
-                        confidence = effectiveConf
+                        needsReview = true,
+                        reviewReason = "Subtotal kanan tidak terbaca, dihitung dari qty × harga satuan",
+                        confidence = effectiveConf,
+                        isHandwritten = isHw
                     )
                     receiptItems += ReceiptItem(
-                        name = name,
+                        name = prevNameText!!,
                         qty = qty.toInt().coerceAtLeast(1),
                         unitPrice = unitPrice,
                         subtotal = sub,
-                        lowConfidence = low
+                        lowConfidence = true
                     )
                 }
                 prevNameText = null
                 prevNameConf = null
+                prevNameHandwritten = false
+                rowIndex++
                 continue
             }
 
             // 2) Jika baris berikutnya cocok dengan pola harga 2-baris ("1 x 133.000 Rp 133.000"),
             //    perlakukan baris ini sebagai nama item (bukan item 1-baris, walau nama berakhiran angka seperti "SURYA 16").
             val nextRowText = rows.getOrNull(rowIndex + 1)?.let { rowText(it) }
-            val nextIsTwoLineQty = nextRowText != null && TWO_LINE_QTY_ROW.containsMatchIn(nextRowText)
+            val nextIsTwoLineQty = nextRowText != null && (
+                TWO_LINE_QTY_ROW.containsMatchIn(nextRowText) ||
+                    SPLIT_LEFT_QTY_PRICE_ROW.matches(nextRowText)
+                )
 
             val oneLineItem = if (!nextIsTwoLineQty) parseRowToScannedItem(row, text) else null
             if (oneLineItem != null) {
-                scannedItems += oneLineItem
+                val resolvedOneLine = if (rowHasHandwriting && !oneLineItem.isHandwritten) {
+                    markHandwrittenForReview(oneLineItem)
+                } else {
+                    oneLineItem
+                }
+                scannedItems += resolvedOneLine
                 receiptItems += ReceiptItem(
-                    name = oneLineItem.name,
-                    qty = oneLineItem.quantity.toInt().coerceAtLeast(1),
-                    unitPrice = oneLineItem.unitPrice.roundToLong(),
-                    subtotal = oneLineItem.totalPrice.roundToLong(),
-                    lowConfidence = (rowConfMin ?: 1f) < LOW_CONF || oneLineItem.needsReview
+                    name = resolvedOneLine.name,
+                    qty = resolvedOneLine.quantity.toInt().coerceAtLeast(1),
+                    unitPrice = resolvedOneLine.unitPrice.roundToLong(),
+                    subtotal = resolvedOneLine.totalPrice.roundToLong(),
+                    lowConfidence = (rowConfMin ?: 1f) < LOW_CONF || resolvedOneLine.needsReview
                 )
                 prevNameText = null
                 prevNameConf = null
+                prevNameHandwritten = false
             } else {
                 // Simpan kandidat nama item untuk format nota 2-baris
                 if (!shouldIgnoreRow(text)) {
                     prevNameText = text
                     prevNameConf = rowConfMin ?: rowConfAvg
+                    prevNameHandwritten = rowHasHandwriting
                 } else {
                     prevNameText = null
                     prevNameConf = null
+                    prevNameHandwritten = false
                 }
             }
+
+            rowIndex++
         }
 
-        // Gunakan subtotal footer jika explicit Total tidak ditemukan
-        val effectiveTotal = total ?: subtotalFromFooter
+        val printedTotal = printedFooterTotal ?: subtotalFromFooter
+        val allSum = scannedItems.sumOf { it.totalPrice.roundToLong() }
+        val postFooterSum = postFooterItems.sumOf { it.totalPrice.roundToLong() }
+        val printedSum = allSum - postFooterSum
+
+        // Gunakan grand total tulisan tangan di bawah footer bila cocok dengan total akhir semua item
+        val revisedPostTotal = if (postFooterItems.isNotEmpty()) {
+            val allPostCandidates = buildList {
+                addAll(postFooterStandaloneAmounts)
+                if (revisedFooterTotal != null) add(revisedFooterTotal)
+            }
+            allPostCandidates.firstOrNull { amt -> abs(amt - allSum) <= 100L }
+                ?: if (printedTotal != null && abs(printedSum - printedTotal) <= 100L) allSum else null
+        } else {
+            revisedFooterTotal
+        }
+        val effectiveTotal = revisedPostTotal ?: printedTotal
 
         // Validasi matematis tingkat nota
-        val sum = scannedItems.sumOf { it.totalPrice.roundToLong() }
         if (effectiveTotal == null) {
             issues += "Total tidak terbaca"
-        } else if (abs(sum - effectiveTotal) > 100L) {
-            issues += "Jumlah item $sum != total $effectiveTotal"
+        } else if (abs(allSum - effectiveTotal) > 100L) {
+            issues += "Jumlah item $allSum != total $effectiveTotal"
         }
 
-        if (paid != null && change != null && effectiveTotal != null && abs((paid - change) - effectiveTotal) > 100L) {
-            issues += "Bayar $paid - kembali $change != total $effectiveTotal"
+        val paymentTargetTotal = if (postFooterItems.isNotEmpty()) printedTotal else effectiveTotal
+        if (paid != null && change != null && paymentTargetTotal != null && abs((paid - change) - paymentTargetTotal) > 100L) {
+            issues += "Bayar $paid - kembali $change != total $paymentTargetTotal"
         }
 
         val parsedReceipt = ParsedReceipt(
@@ -405,6 +727,114 @@ object ReceiptParser {
         )
     }
 
+    private fun parseTwoLineItem(
+        name: String?,
+        prevNameConf: Float?,
+        rowConfMin: Float?,
+        rowConfAvg: Float,
+        match: MatchResult,
+        rawText: String,
+        issues: MutableList<String>,
+        isHandwritten: Boolean = false
+    ): Pair<ScannedItem, ReceiptItem>? {
+        val rawQty = match.groupValues[1]
+        val rawUnit = match.groupValues[2].takeIf { it.isNotBlank() }
+        val rawUnitPrice = match.groupValues[3]
+        val rawSubtotal = match.groupValues[4]
+
+        val qty = toOcrQuantity(rawQty)
+        val matchedUnit = matchKnownUnit(rawUnit)
+        val unitPrice = toAmount(rawUnitPrice)
+        val sub = toAmount(rawSubtotal)
+
+        if (qty == null || qty <= 0.0 || unitPrice == null || sub == null) {
+            issues += "Angka tidak terbaca: \"$rawText\""
+            return null
+        }
+        if (name.isNullOrBlank()) {
+            issues += "Baris harga tanpa nama item: \"$rawText\""
+            return null
+        }
+        if (rawUnit != null && matchedUnit == null) {
+            issues += "Satuan tidak dikenal pada baris harga: \"$rawText\""
+            return null
+        }
+
+        val low = (rowConfMin ?: 1f) < LOW_CONF || (prevNameConf ?: 1f) < LOW_CONF
+        val expectedSub = (qty * unitPrice).roundToLong()
+        val mathMismatch = abs(expectedSub - sub) > maxOf(100L, (expectedSub * 0.03).toLong())
+        val effectiveConf = listOfNotNull(rowConfAvg, prevNameConf).minOrNull() ?: rowConfAvg
+
+        val reasons = mutableListOf<String>()
+        if (isHandwritten) reasons += "Catatan tulisan tangan"
+        if (low) reasons += "Confidence OCR rendah (${(effectiveConf * 100).toInt()}%)"
+        if (mathMismatch) {
+            reasons += "$name: $qty x $unitPrice != $sub"
+            issues += "$name: ${qty.toInt()} x $unitPrice != $sub"
+        }
+
+        val scanned = ScannedItem(
+            name = name,
+            quantity = qty,
+            unit = matchedUnit ?: "unit",
+            unitPrice = unitPrice.toDouble(),
+            totalPrice = sub.toDouble(),
+            needsReview = low || mathMismatch || isHandwritten,
+            reviewReason = reasons.takeIf { it.isNotEmpty() }?.joinToString("; "),
+            confidence = effectiveConf,
+            isHandwritten = isHandwritten
+        )
+        val receiptItem = ReceiptItem(
+            name = name,
+            qty = qty.toInt().coerceAtLeast(1),
+            unitPrice = unitPrice,
+            subtotal = sub,
+            lowConfidence = low || mathMismatch || isHandwritten
+        )
+        return scanned to receiptItem
+    }
+
+    private fun markHandwrittenForReview(item: ScannedItem): ScannedItem {
+        val hwNote = "Catatan tulisan tangan — mohon cek ulang"
+        val combinedReason = listOfNotNull(hwNote, item.reviewReason)
+            .distinct()
+            .joinToString("; ")
+        return item.copy(
+            isHandwritten = true,
+            needsReview = true,
+            reviewReason = combinedReason
+        )
+    }
+
+    fun isPrintedFooterOrMetadata(rowText: String): Boolean {
+        val trimmed = rowText.trim()
+        if (trimmed.isEmpty()) return false
+        return FOOTER_REGEX.containsMatchIn(trimmed) ||
+            SUMMARY_ROW_REGEX.containsMatchIn(trimmed.uppercase()) ||
+            shouldIgnoreNonFooterMetadata(trimmed)
+    }
+
+    private fun isValidPostFooterItem(item: ScannedItem, rawText: String): Boolean {
+        if (item.totalPrice < 1000.0) return false
+        if (item.name.count { it.isLetter() } < 2) return false
+        if (isPostFooterNonItemText(item.name) || shouldIgnoreNonFooterMetadata(item.name)) return false
+
+        val hasExplicitQtyWithUnit = !item.unit.equals("unit", ignoreCase = true)
+        val hasMultiplier = rawText.contains(" x ", ignoreCase = true) ||
+            rawText.contains("×") || rawText.contains("*") || rawText.contains("@")
+        val hasClearPriceFormatting = rawText.contains("rp", ignoreCase = true) ||
+            Regex("""\d{1,3}[.,]\d{3}""").containsMatchIn(rawText) ||
+            Regex("""\d+(?:k|rb|ribu)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawText)
+
+        return hasExplicitQtyWithUnit || hasMultiplier || hasClearPriceFormatting
+    }
+
+    private fun isPostFooterNonItemText(text: String): Boolean {
+        val upper = text.uppercase()
+        if (DOMAIN_REGEX.containsMatchIn(text)) return true
+        return POST_FOOTER_NON_ITEM_WORDS.any { upper.contains(it) }
+    }
+
     private fun shouldIgnoreNonFooterMetadata(rowText: String): Boolean {
         val trimmed = rowText.trim()
         if (trimmed.length < 2) return true
@@ -413,7 +843,8 @@ object ReceiptParser {
         if (FOOTER_METADATA_PATTERNS.any { upper.contains(it) }) {
             return true
         }
-        if (RECEIPT_NUMBER_ROW_REGEX.matches(trimmed) ||
+        if (DOMAIN_REGEX.containsMatchIn(trimmed) ||
+            RECEIPT_NUMBER_ROW_REGEX.matches(trimmed) ||
             LONG_CODE_ONLY_REGEX.matches(trimmed.replace(" ", "")) ||
             DATE_LINE_REGEX.containsMatchIn(trimmed) ||
             TIME_LINE_REGEX.containsMatchIn(trimmed)
@@ -661,7 +1092,7 @@ object ReceiptParser {
         for (i in tokens.indices) {
             if (i in priceIndices) continue
             if (qtyIndex != null && i == qtyIndex) continue
-            if (qtyIndex != null && qtyToken.unit != null && i == qtyIndex + 1 && tokens[i].equals(qtyToken.unit, ignoreCase = true)) continue
+            if (qtyIndex != null && qtyToken.unit != null && i == qtyIndex + 1 && matchKnownUnit(tokens[i]) == qtyToken.unit) continue
 
             val token = tokens[i]
             val upper = token.uppercase().trim()
@@ -706,6 +1137,12 @@ object ReceiptParser {
             reviewReasons.add("Nominal harga sangat kecil (Rp ${detectedTotalPrice.toInt()})")
         }
 
+        val isHandwrittenRow = rowLines.any { it.isHandwritten }
+        if (isHandwrittenRow) {
+            needsReview = true
+            reviewReasons.add(0, "Catatan tulisan tangan — mohon cek ulang")
+        }
+
         return ScannedItem(
             name = productName,
             quantity = detectedQty,
@@ -714,7 +1151,8 @@ object ReceiptParser {
             totalPrice = detectedTotalPrice,
             needsReview = needsReview,
             reviewReason = if (needsReview) reviewReasons.joinToString("; ") else null,
-            confidence = avgConfidence
+            confidence = avgConfidence,
+            isHandwritten = isHandwrittenRow
         )
     }
 
@@ -804,7 +1242,7 @@ object ReceiptParser {
     }
 
     /**
-     * 5. Mendeteksi Kuantitas dan Satuan secara akurat.
+     * 5. Mendeteksi Kuantitas dan Satuan secara akurat (termasuk salah baca tulisan tangan seperti "l kg", "i kg", "1kq").
      */
     data class QuantityResult(
         val quantity: Double,
@@ -837,38 +1275,43 @@ object ReceiptParser {
             }
         }
 
-        for (unit in KNOWN_UNITS) {
-            if (lower.endsWith(unit) && lower.length > unit.length) {
-                val prefix = lower.removeSuffix(unit).trim()
+        val allSuffixUnits = (KNOWN_UNITS + UNIT_OCR_ALIASES.keys).sortedByDescending { it.length }
+        for (rawUnitSuffix in allSuffixUnits) {
+            if (lower.endsWith(rawUnitSuffix) && lower.length > rawUnitSuffix.length) {
+                val prefix = lower.removeSuffix(rawUnitSuffix).trim()
+                val resolvedUnit = UNIT_OCR_ALIASES[rawUnitSuffix] ?: rawUnitSuffix
 
-                if (unit == "g" || unit == "gr") {
+                if (resolvedUnit == "g" || resolvedUnit == "gr") {
                     val isPureNumber = prefix.all { it.isDigit() || it == '.' || it == ',' }
                     if (!isPureNumber) continue
                 }
 
-                val num = prefix.replace(",", ".").toDoubleOrNull()
-                if (num != null && num > 0 && num < 10000) {
-                    return QuantityResult(quantity = num, unit = unit, consumedNextToken = false)
+                val num = if (resolvedUnit in setOf("kg", "gr", "ons", "slop", "pack", "pak", "bal", "bks", "pcs")) {
+                    normalizeUnitOcrQtyNumber(prefix)
+                } else {
+                    prefix.replace(",", ".").toDoubleOrNull()
                 }
+                if (num != null && num > 0 && num < 10000) {
+                    return QuantityResult(quantity = num, unit = resolvedUnit, consumedNextToken = false)
+                }
+            }
+        }
+
+        val nextUnit = matchKnownUnit(nextToken)
+        if (nextUnit != null) {
+            val unitNum = normalizeUnitOcrQtyNumber(lower)
+            if (unitNum != null && unitNum > 0 && unitNum < 1000) {
+                return QuantityResult(quantity = unitNum, unit = nextUnit, consumedNextToken = true)
             }
         }
 
         val standaloneNum = lower.replace(",", ".").toDoubleOrNull()
         if (standaloneNum != null && standaloneNum > 0 && standaloneNum < 1000) {
             if (token in KNOWN_BRAND_NUMBERS) {
-                val nextUnit = matchKnownUnit(nextToken)
-                if (nextUnit != null) {
-                    return QuantityResult(quantity = standaloneNum, unit = nextUnit, consumedNextToken = true)
-                }
                 if (nextToken?.equals("x", ignoreCase = true) == true) {
                     return QuantityResult(quantity = standaloneNum, unit = null, consumedNextToken = false)
                 }
                 return null
-            }
-
-            val nextUnit = matchKnownUnit(nextToken)
-            if (nextUnit != null) {
-                return QuantityResult(quantity = standaloneNum, unit = nextUnit, consumedNextToken = true)
             }
         }
 
@@ -878,7 +1321,7 @@ object ReceiptParser {
     private fun matchKnownUnit(word: String?): String? {
         if (word == null) return null
         val clean = word.lowercase().trim().removeSuffix(",").removeSuffix(".")
-        return KNOWN_UNITS.find { it == clean }
+        return UNIT_OCR_ALIASES[clean] ?: KNOWN_UNITS.find { it == clean }
     }
 
     private fun isTrailingNoiseToken(token: String): Boolean {

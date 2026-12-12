@@ -35,10 +35,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Store
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -101,8 +103,12 @@ private fun findMatchingProduct(name: String, products: List<ProductEntity>): Pr
 private data class ScannedItemState(
     val id: Int,
     val item: ScannedItem,
-    val isSelected: Boolean
-)
+    val isSelected: Boolean,
+    val isVerified: Boolean = false
+) {
+    val needsAttention: Boolean
+        get() = (item.needsReview || item.isHandwritten) && !isVerified
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,7 +145,11 @@ fun ScanResultDialog(
                 } else null
             } else null
 
-            val combinedReason = listOfNotNull(item.reviewReason, priceDeviationWarning)
+            val hwFallbackReason = if (item.isHandwritten && item.reviewReason.isNullOrBlank()) {
+                "Catatan tulisan tangan — mohon cek ulang"
+            } else null
+
+            val combinedReason = listOfNotNull(item.reviewReason, hwFallbackReason, priceDeviationWarning)
                 .distinct()
                 .joinToString("; ")
                 .ifBlank { null }
@@ -149,17 +159,23 @@ fun ScanResultDialog(
                 item = item.copy(
                     name = resolvedName,
                     unit = resolvedUnit,
-                    needsReview = item.needsReview || priceDeviationWarning != null,
+                    needsReview = item.needsReview || item.isHandwritten || priceDeviationWarning != null,
                     reviewReason = combinedReason
                 ),
-                isSelected = true
+                isSelected = true,
+                isVerified = false
             )
         })
     }
     var nextId by remember { mutableIntStateOf(scannedResult.items.size) }
     var editingId by remember { mutableIntStateOf(-1) }
+    var showOnlyNeedsReview by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+
+    val updateItemState: (Int, (ScannedItemState) -> ScannedItemState) -> Unit = { targetId, transform ->
+        itemStates = itemStates.map { if (it.id == targetId) transform(it) else it }
+    }
 
     val emeraldGreen = Color(0xFF10B981)
 
@@ -375,6 +391,90 @@ fun ScanResultDialog(
                     }
                 }
 
+                val reviewCount = itemStates.count { it.needsAttention }
+                val handwrittenCount = itemStates.count { it.item.isHandwritten }
+                val effectiveShowOnlyReview = showOnlyNeedsReview && reviewCount > 0
+                val displayedItems = if (effectiveShowOnlyReview) {
+                    itemStates.filter { it.needsAttention }
+                } else {
+                    itemStates
+                }
+
+                // Review & Handwriting Alert Banner
+                AnimatedVisibility(visible = reviewCount > 0 || handwrittenCount > 0) {
+                    Surface(
+                        color = if (reviewCount > 0) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (reviewCount > 0) {
+                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .testTag("scan_review_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (reviewCount > 0) Icons.Default.Warning else Icons.Default.CheckCircle,
+                                    contentDescription = if (reviewCount > 0) "Item perlu dicek" else "Sudah diverifikasi",
+                                    tint = if (reviewCount > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (reviewCount > 0) {
+                                        val hwSuffix = if (handwrittenCount > 0) " ($handwrittenCount tulisan tangan)" else ""
+                                        "$reviewCount item kurang jelas perlu dicek$hwSuffix"
+                                    } else {
+                                        "Semua $handwrittenCount item tulisan tangan sudah dicek"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (reviewCount > 0) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+
+                            if (reviewCount > 0) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(
+                                        selected = !effectiveShowOnlyReview,
+                                        onClick = { showOnlyNeedsReview = false },
+                                        label = { Text("Semua (${itemStates.size})", fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("scan_filter_all_chip"),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    FilterChip(
+                                        selected = effectiveShowOnlyReview,
+                                        onClick = { showOnlyNeedsReview = true },
+                                        label = { Text("Perlu Dicek ($reviewCount)", fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("scan_filter_review_chip"),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.tertiary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onTertiary
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Sub-header & Add Item CTA
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -390,11 +490,13 @@ fun ScanResultDialog(
 
                     OutlinedButton(
                         onClick = {
+                            showOnlyNeedsReview = false
                             val id = nextId
                             val newItem = ScannedItemState(
                                 id = id,
                                 item = ScannedItem(name = "", quantity = 1.0, unit = "pcs", unitPrice = 0.0, totalPrice = 0.0),
-                                isSelected = true
+                                isSelected = true,
+                                isVerified = true
                             )
                             itemStates = itemStates + newItem
                             editingId = id
@@ -406,7 +508,9 @@ fun ScanResultDialog(
                         },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(36.dp)
+                        modifier = Modifier
+                            .height(40.dp)
+                            .testTag("scan_add_item_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -414,7 +518,7 @@ fun ScanResultDialog(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // Item List
                 LazyColumn(
@@ -423,21 +527,17 @@ fun ScanResultDialog(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(itemStates, key = { it.id }) { state ->
-                        val index = itemStates.indexOf(state)
+                    items(displayedItems, key = { it.id }) { state ->
                         val item = state.item
                         val isSelected = state.isSelected
                         val isEditing = editingId == state.id
+                        val needsAttention = state.needsAttention
 
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = {
                                 if (it == SwipeToDismissBoxValue.EndToStart) {
-                                    val newList = itemStates.toMutableList()
-                                    if (index != -1) {
-                                        newList.removeAt(index)
-                                        itemStates = newList
-                                        true
-                                    } else false
+                                    itemStates = itemStates.filterNot { s -> s.id == state.id }
+                                    true
                                 } else false
                             }
                         )
@@ -465,24 +565,31 @@ fun ScanResultDialog(
                             content = {
                                 Card(
                                     colors = CardDefaults.cardColors(
-                                        containerColor = if (isSelected)
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.12f)
-                                        else
-                                            MaterialTheme.colorScheme.surface
+                                        containerColor = when {
+                                            isSelected && needsAttention -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.28f)
+                                            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.12f)
+                                            else -> MaterialTheme.colorScheme.surface
+                                        }
                                     ),
                                     shape = RoundedCornerShape(16.dp),
                                     border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
+                                        width = if (isSelected && needsAttention) 1.5.dp else 1.dp,
+                                        color = when {
+                                            isSelected && needsAttention -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
+                                            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        }
                                     ),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("scan_item_card_${state.id}")
                                 ) {
                                     if (isEditing) {
                                         Column(
                                             modifier = Modifier.padding(16.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            var searchQuery by remember { mutableStateOf(item.name) }
+                                            var searchQuery by remember(state.id, item.name) { mutableStateOf(item.name) }
                                             val suggestions = remember(searchQuery, productMasterList) {
                                                 ProductFuzzyMatcher.findSuggestions(searchQuery, productMasterList, limit = 5)
                                             }
@@ -492,9 +599,9 @@ fun ScanResultDialog(
                                                     value = searchQuery,
                                                     onValueChange = { newName ->
                                                         searchQuery = newName
-                                                        val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(item = item.copy(name = newName))
-                                                        itemStates = newList
+                                                        updateItemState(state.id) { s ->
+                                                            s.copy(item = s.item.copy(name = newName))
+                                                        }
                                                     },
                                                     label = { Text("Nama Barang") },
                                                     modifier = Modifier.fillMaxWidth(),
@@ -517,16 +624,16 @@ fun ScanResultDialog(
                                                                 ListItem(
                                                                     modifier = Modifier.clickable {
                                                                         searchQuery = product.name
-                                                                        val newList = itemStates.toMutableList()
-                                                                        newList[index] = state.copy(
-                                                                            item = item.copy(
-                                                                                name = product.name,
-                                                                                unitPrice = product.price,
-                                                                                totalPrice = product.price * item.quantity,
-                                                                                unit = product.unit.ifBlank { "pcs" }
+                                                                        updateItemState(state.id) { s ->
+                                                                            s.copy(
+                                                                                item = s.item.copy(
+                                                                                    name = product.name,
+                                                                                    unitPrice = product.price,
+                                                                                    totalPrice = product.price * s.item.quantity,
+                                                                                    unit = product.unit.ifBlank { "pcs" }
+                                                                                )
                                                                             )
-                                                                        )
-                                                                        itemStates = newList
+                                                                        }
                                                                     },
                                                                     headlineContent = { Text(product.name, fontWeight = FontWeight.Bold) },
                                                                     supportingContent = {
@@ -555,7 +662,7 @@ fun ScanResultDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                var qtyText by remember(item.quantity) {
+                                                var qtyText by remember(state.id, item.quantity) {
                                                     mutableStateOf(if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ","))
                                                 }
 
@@ -565,14 +672,14 @@ fun ScanResultDialog(
                                                         qtyText = newQty
                                                         val sanitizedQty = newQty.replace(",", ".")
                                                         val doubleVal = sanitizedQty.toDoubleOrNull() ?: 0.0
-                                                        val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(
-                                                            item = item.copy(
-                                                                quantity = doubleVal,
-                                                                totalPrice = item.price * doubleVal
+                                                        updateItemState(state.id) { s ->
+                                                            s.copy(
+                                                                item = s.item.copy(
+                                                                    quantity = doubleVal,
+                                                                    totalPrice = s.item.price * doubleVal
+                                                                )
                                                             )
-                                                        )
-                                                        itemStates = newList
+                                                        }
                                                     },
                                                     label = { Text("Qty") },
                                                     modifier = Modifier.weight(0.9f),
@@ -583,9 +690,9 @@ fun ScanResultDialog(
                                                 OutlinedTextField(
                                                     value = item.unit,
                                                     onValueChange = { newUnit ->
-                                                        val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(item = item.copy(unit = newUnit))
-                                                        itemStates = newList
+                                                        updateItemState(state.id) { s ->
+                                                            s.copy(item = s.item.copy(unit = newUnit))
+                                                        }
                                                     },
                                                     label = { Text("Satuan") },
                                                     modifier = Modifier.weight(1.0f),
@@ -597,14 +704,14 @@ fun ScanResultDialog(
                                                     value = if (item.price % 1.0 == 0.0) item.price.toInt().toString() else item.price.toString(),
                                                     onValueChange = { newPrice ->
                                                         val newUnitPrice = newPrice.toDoubleOrNull() ?: 0.0
-                                                        val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(
-                                                            item = item.copy(
-                                                                unitPrice = newUnitPrice,
-                                                                totalPrice = newUnitPrice * item.quantity
+                                                        updateItemState(state.id) { s ->
+                                                            s.copy(
+                                                                item = s.item.copy(
+                                                                    unitPrice = newUnitPrice,
+                                                                    totalPrice = newUnitPrice * s.item.quantity
+                                                                )
                                                             )
-                                                        )
-                                                        itemStates = newList
+                                                        }
                                                     },
                                                     label = { Text("Harga") },
                                                     modifier = Modifier.weight(1.3f),
@@ -627,9 +734,9 @@ fun ScanResultDialog(
                                                     FilterChip(
                                                         selected = item.unit.equals(u, ignoreCase = true),
                                                         onClick = {
-                                                            val newList = itemStates.toMutableList()
-                                                            newList[index] = state.copy(item = item.copy(unit = u))
-                                                            itemStates = newList
+                                                            updateItemState(state.id) { s ->
+                                                                s.copy(item = s.item.copy(unit = u))
+                                                            }
                                                         },
                                                         label = { Text(u, fontSize = 11.sp) },
                                                         shape = RoundedCornerShape(8.dp)
@@ -650,7 +757,15 @@ fun ScanResultDialog(
                                             }
 
                                             Button(
-                                                onClick = { editingId = -1 },
+                                                onClick = {
+                                                    updateItemState(state.id) { s ->
+                                                        s.copy(
+                                                            isVerified = true,
+                                                            item = s.item.copy(needsReview = false)
+                                                        )
+                                                    }
+                                                    editingId = -1
+                                                },
                                                 modifier = Modifier.align(Alignment.End),
                                                 shape = RoundedCornerShape(10.dp)
                                             ) {
@@ -660,86 +775,212 @@ fun ScanResultDialog(
                                             }
                                         }
                                     } else {
-                                        ListItem(
-                                            modifier = Modifier.clickable {
-                                                val newList = itemStates.toMutableList()
-                                                newList[index] = state.copy(isSelected = !isSelected)
-                                                itemStates = newList
-                                            },
-                                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                            leadingContent = {
-                                                Checkbox(
-                                                    checked = isSelected,
-                                                    onCheckedChange = { checked ->
-                                                        val newList = itemStates.toMutableList()
-                                                        newList[index] = state.copy(isSelected = checked)
-                                                        itemStates = newList
-                                                    },
-                                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-                                                )
-                                            },
-                                            headlineContent = {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        item.name.ifBlank { "(Barang Tanpa Nama)" },
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (item.name.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                                                        modifier = Modifier.weight(1f, fill = false)
+                                        val matchedDb = remember(item.name, productMasterList) {
+                                            findMatchingProduct(item.name, productMasterList)
+                                        }
+                                        val quickSuggestions = remember(item.name, productMasterList, needsAttention) {
+                                            if (!needsAttention || productMasterList.isEmpty()) {
+                                                emptyList()
+                                            } else {
+                                                ProductFuzzyMatcher.findSuggestions(item.name, productMasterList, limit = 2)
+                                                    .filter { !it.name.equals(item.name, ignoreCase = true) }
+                                            }
+                                        }
+
+                                        Column {
+                                            ListItem(
+                                                modifier = Modifier.clickable {
+                                                    updateItemState(state.id) { s -> s.copy(isSelected = !s.isSelected) }
+                                                },
+                                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                                leadingContent = {
+                                                    Checkbox(
+                                                        checked = isSelected,
+                                                        onCheckedChange = { checked ->
+                                                            updateItemState(state.id) { s -> s.copy(isSelected = checked) }
+                                                        },
+                                                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                                                     )
-                                                    val matched = findMatchingProduct(item.name, productMasterList)
-                                                    if (matched != null) {
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Surface(
-                                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                                            shape = RoundedCornerShape(6.dp)
+                                                },
+                                                headlineContent = {
+                                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                        Text(
+                                                            item.name.ifBlank { "(Barang Tanpa Nama)" },
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (item.name.isNotBlank()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                                                        )
+                                                        Row(
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                            verticalAlignment = Alignment.CenterVertically
                                                         ) {
+                                                            if (matchedDb != null) {
+                                                                Surface(
+                                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                                                    shape = RoundedCornerShape(6.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = "DB: ${matchedDb.unit}",
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.ExtraBold,
+                                                                        color = MaterialTheme.colorScheme.primary,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                            if (item.isHandwritten) {
+                                                                Surface(
+                                                                    color = if (state.isVerified) {
+                                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.tertiaryContainer
+                                                                    },
+                                                                    shape = RoundedCornerShape(6.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (state.isVerified) "Tulisan Tangan • Dicek" else "Tulisan Tangan",
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (state.isVerified) {
+                                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                                        } else {
+                                                                            MaterialTheme.colorScheme.onTertiaryContainer
+                                                                        },
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                    )
+                                                                }
+                                                            } else if (needsAttention) {
+                                                                Surface(
+                                                                    color = MaterialTheme.colorScheme.errorContainer,
+                                                                    shape = RoundedCornerShape(6.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = "Perlu Dicek",
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                supportingContent = {
+                                                    val qtyDisplay = if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ",")
+                                                    Column(
+                                                        modifier = Modifier.padding(top = 4.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        Text(
+                                                            "$qtyDisplay ${item.unit} × Rp %,.0f".format(item.price),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                        if (needsAttention) {
                                                             Text(
-                                                                text = "DB: ${matched.unit}",
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                color = MaterialTheme.colorScheme.primary,
-                                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                text = item.reviewReason ?: "Mohon cek kesesuaian nama, qty & harga",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.tertiary,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                                trailingContent = {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            "Rp %,.0f".format(item.quantity * item.price),
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            fontWeight = FontWeight.Bold,
+                                                            fontSize = 14.sp
+                                                        )
+                                                        IconButton(
+                                                            onClick = { editingId = state.id },
+                                                            modifier = Modifier.testTag("edit_scan_item_${state.id}")
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.Edit,
+                                                                contentDescription = "Edit Item",
+                                                                modifier = Modifier.size(18.dp),
+                                                                tint = MaterialTheme.colorScheme.primary
                                                             )
                                                         }
                                                     }
                                                 }
-                                            },
-                                            supportingContent = {
-                                                val qtyDisplay = if (item.quantity % 1.0 == 0.0) item.quantity.toInt().toString() else item.quantity.toString().replace(".", ",")
-                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(
-                                                        "$qtyDisplay ${item.unit} × Rp %,.0f".format(item.price),
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                    if (item.needsReview && !item.reviewReason.isNullOrBlank()) {
-                                                        Text(
-                                                            text = "Perlu dicek: ${item.reviewReason}",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.error,
-                                                            fontSize = 10.sp
-                                                        )
+                                            )
+
+                                            // Aksi cepat verifikasi & saran produk untuk item tulisan tangan / perlu dicek
+                                            AnimatedVisibility(visible = needsAttention) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(start = 52.dp, end = 12.dp, bottom = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (quickSuggestions.isNotEmpty()) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .horizontalScroll(rememberScrollState()),
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                        ) {
+                                                            quickSuggestions.forEach { suggestion ->
+                                                                FilterChip(
+                                                                    selected = false,
+                                                                    onClick = {
+                                                                        updateItemState(state.id) { s ->
+                                                                            val resolvedUnit = suggestion.unit.takeIf { it.isNotBlank() } ?: s.item.unit
+                                                                            s.copy(
+                                                                                isVerified = true,
+                                                                                item = s.item.copy(
+                                                                                    name = suggestion.name,
+                                                                                    unit = resolvedUnit,
+                                                                                    needsReview = false,
+                                                                                    reviewReason = null
+                                                                                )
+                                                                            )
+                                                                        }
+                                                                    },
+                                                                    label = { Text("Ganti: ${suggestion.name}", fontSize = 11.sp) },
+                                                                    shape = RoundedCornerShape(8.dp)
+                                                                )
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                            },
-                                            trailingContent = {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Text(
-                                                        "Rp %,.0f".format(item.quantity * item.price),
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 14.sp
-                                                    )
-                                                    IconButton(onClick = { editingId = state.id }) {
-                                                        Icon(
-                                                            Icons.Default.Edit,
-                                                            contentDescription = "Edit",
-                                                            modifier = Modifier.size(18.dp),
-                                                            tint = MaterialTheme.colorScheme.primary
-                                                        )
+
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.End
+                                                    ) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                updateItemState(state.id) { s ->
+                                                                    s.copy(
+                                                                        isVerified = true,
+                                                                        item = s.item.copy(needsReview = false)
+                                                                    )
+                                                                }
+                                                            },
+                                                            modifier = Modifier
+                                                                .height(40.dp)
+                                                                .testTag("confirm_review_item_${state.id}")
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.CheckCircle,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(16.dp),
+                                                                tint = MaterialTheme.colorScheme.primary
+                                                            )
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(
+                                                                "Sudah Benar",
+                                                                fontSize = 12.sp,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
-                                        )
+                                        }
                                     }
                                 }
                             }
