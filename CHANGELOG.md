@@ -1,5 +1,15 @@
 # Changelog Eco Tobacco
 
+## v5.9 (Build 31) — 12 Des 2026
+**Penyempurnaan Backup Menyeluruh & Form Anti-Tertutup Keyboard**
+
+### What's New
+- **Backup Menyeluruh Tanpa Data Tertinggal**: Menyempurnakan alur pencadangan dan pemulihan (lokal JSON, auto-backup, dan cloud) agar seluruh data transaksi, master produk, kategori, rencana kulakan beserta itemnya, satuan kustom, dan pengaturan widget ikut tersimpan utuh.
+- **Tombol Tambah ke Daftar Tetap Terlihat di Atas Keyboard**: Menyematkan tombol aksi tambah daftar/perbarui dan simpan di bar bawah Input Kulakan serta Input Rencana Cepat (widget) agar tetap dapat diketuk tanpa perlu menutup keyboard terlebih dahulu.
+- **Penutupan Keyboard Otomatis & Jarak Layar Rapi**: Menyempurnakan seluruh input di layar Pengaturan, Editor Widget, Dialog Rencana Belanja, dan Input Cepat agar tombol *Done / Cari* langsung menutup keyboard dengan tata letak bebas tumpang tindih.
+
+---
+
 ## v5.8 (Build 30) — 12 Des 2026
 **Migrasi App ID `com.ekofebri.ecotobacco` & Sinkronisasi Firebase**
 

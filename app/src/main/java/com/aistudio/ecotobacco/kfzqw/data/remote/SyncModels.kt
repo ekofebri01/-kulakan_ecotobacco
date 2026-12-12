@@ -44,6 +44,20 @@ data class AutoBackupInfo(
 )
 
 @JsonClass(generateAdapter = true)
+data class WidgetDisplayConfigSyncModel(
+    val headerTitle: String = "ECO TOBACCO",
+    val kulakanPeriod: String = "month",
+    val showKulakanCard: Boolean = true,
+    val showKulakanStats: Boolean = true,
+    val showPlansCard: Boolean = true,
+    val showStockCard: Boolean = true,
+    val showInputButton: Boolean = true,
+    val showPlanButton: Boolean = true,
+    val showTimestampAndBadge: Boolean = true,
+    val showRefreshButton: Boolean = true
+)
+
+@JsonClass(generateAdapter = true)
 data class AppSettingsSyncModel(
     val themeMode: String = "SYSTEM",
     val customColor: Int = 0xFF10B981.toInt(),
@@ -55,7 +69,11 @@ data class AppSettingsSyncModel(
     val cornerRadius: Int = 16,
     val customTextColor: Int = 0,
     val customBackgroundColor: Int = 0,
-    val showMatrixBackground: Boolean = true
+    val showMatrixBackground: Boolean = false,
+    val defaultReportFilter: String = "All Time",
+    val widgetDisplayConfig: WidgetDisplayConfigSyncModel? = null,
+    val githubRepo: String? = null,
+    val autoCheckUpdateEnabled: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -73,7 +91,8 @@ data class TransactionSyncModel(
     val totalAmount: Double = 0.0,
     val paymentMethod: String = "Tunai",
     val cashierName: String = "Kasir",
-    val itemsJson: String = ""
+    val itemsJson: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 @JsonClass(generateAdapter = true)

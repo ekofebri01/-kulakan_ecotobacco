@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,12 +15,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -28,8 +31,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -50,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,10 +77,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -84,6 +97,7 @@ import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.EcoTobaccoTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -168,6 +182,49 @@ class QuickPlanActivity : ComponentActivity() {
 
                 val currentInputQty = targetQtyStr.replace(",", ".").toDoubleOrNull() ?: 0.0
                 val currentInputPrice = estimatedPriceStr.replace(",", ".").toDoubleOrNull() ?: 0.0
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
+                @OptIn(ExperimentalFoundationApi::class)
+                val addBtnBringIntoView = remember { BringIntoViewRequester() }
+
+                val addOrUpdateDraftItem: () -> Unit = {
+                    val trimmedItem = itemName.trim()
+                    if (trimmedItem.isBlank()) {
+                        Toast.makeText(this@QuickPlanActivity, "Nama barang tidak boleh kosong", Toast.LENGTH_SHORT).show()
+                    } else if (currentInputQty <= 0) {
+                        Toast.makeText(this@QuickPlanActivity, "Target jumlah harus lebih dari 0", Toast.LENGTH_SHORT).show()
+                    } else {
+                        if (editingItemId != null) {
+                            val editIndex = draftItems.indexOfFirst { it.id == editingItemId }
+                            if (editIndex >= 0) {
+                                draftItems[editIndex] = QuickDraftPlanItem(
+                                    id = editingItemId!!,
+                                    productName = trimmedItem,
+                                    targetQuantity = currentInputQty,
+                                    estimatedUnitPrice = currentInputPrice,
+                                    unit = unit.trim().ifEmpty { "kg" }
+                                )
+                                Toast.makeText(this@QuickPlanActivity, "Produk $trimmedItem diperbarui", Toast.LENGTH_SHORT).show()
+                            }
+                            editingItemId = null
+                        } else {
+                            draftItems.add(
+                                QuickDraftPlanItem(
+                                    productName = trimmedItem,
+                                    targetQuantity = currentInputQty,
+                                    estimatedUnitPrice = currentInputPrice,
+                                    unit = unit.trim().ifEmpty { "kg" }
+                                )
+                            )
+                            Toast.makeText(this@QuickPlanActivity, "Produk $trimmedItem ditambahkan ke rencana!", Toast.LENGTH_SHORT).show()
+                        }
+
+                        // Clear item input form for next product
+                        itemName = ""
+                        targetQtyStr = ""
+                        estimatedPriceStr = ""
+                    }
+                }
 
                 // Filter matching suppliers
                 val filteredSuppliers = remember(supplierName, knownSuppliers.size) {
@@ -304,6 +361,7 @@ class QuickPlanActivity : ComponentActivity() {
                                     placeholder = { Text("Ketik target supplier / gudang...", color = Color(0xFF64748B)) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .bringIntoViewOnFocus(),
@@ -613,6 +671,7 @@ class QuickPlanActivity : ComponentActivity() {
                                             placeholder = { Text("Ketik nama barang...", color = Color(0xFF64748B)) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .bringIntoViewOnFocus(),
@@ -768,6 +827,7 @@ class QuickPlanActivity : ComponentActivity() {
                                                     keyboardType = KeyboardType.Decimal,
                                                     imeAction = ImeAction.Next
                                                 ),
+                                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .bringIntoViewOnFocus(),
@@ -789,6 +849,7 @@ class QuickPlanActivity : ComponentActivity() {
                                                 placeholder = { Text("kg", color = Color(0xFF64748B)) },
                                                 singleLine = true,
                                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .bringIntoViewOnFocus(),
@@ -806,6 +867,7 @@ class QuickPlanActivity : ComponentActivity() {
                                     // Estimated Price
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("Estimasi Harga Satuan (Rp Opsional)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
+                                        @OptIn(ExperimentalFoundationApi::class)
                                         OutlinedTextField(
                                             value = estimatedPriceStr,
                                             onValueChange = { estimatedPriceStr = it },
@@ -815,9 +877,23 @@ class QuickPlanActivity : ComponentActivity() {
                                                 keyboardType = KeyboardType.Number,
                                                 imeAction = ImeAction.Done
                                             ),
+                                            keyboardActions = KeyboardActions(
+                                                onDone = {
+                                                    focusManager.clearFocus()
+                                                    keyboardController?.hide()
+                                                }
+                                            ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .bringIntoViewOnFocus(),
+                                                .bringIntoViewOnFocus()
+                                                .onFocusEvent { state ->
+                                                    if (state.isFocused) {
+                                                        coroutineScope.launch {
+                                                            delay(220)
+                                                            addBtnBringIntoView.bringIntoView()
+                                                        }
+                                                    }
+                                                },
                                             shape = RoundedCornerShape(12.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFF38BDF8),
@@ -829,49 +905,14 @@ class QuickPlanActivity : ComponentActivity() {
                                     }
 
                                     // Add Item to Draft Button
+                                    @OptIn(ExperimentalFoundationApi::class)
                                     Button(
-                                        onClick = {
-                                            val trimmedItem = itemName.trim()
-                                            if (trimmedItem.isBlank()) {
-                                                Toast.makeText(this@QuickPlanActivity, "Nama barang tidak boleh kosong", Toast.LENGTH_SHORT).show()
-                                                return@Button
-                                            }
-                                            if (currentInputQty <= 0) {
-                                                Toast.makeText(this@QuickPlanActivity, "Target jumlah harus lebih dari 0", Toast.LENGTH_SHORT).show()
-                                                return@Button
-                                            }
-
-                                            if (editingItemId != null) {
-                                                val editIndex = draftItems.indexOfFirst { it.id == editingItemId }
-                                                if (editIndex >= 0) {
-                                                    draftItems[editIndex] = QuickDraftPlanItem(
-                                                        id = editingItemId!!,
-                                                        productName = trimmedItem,
-                                                        targetQuantity = currentInputQty,
-                                                        estimatedUnitPrice = currentInputPrice,
-                                                        unit = unit.trim().ifEmpty { "kg" }
-                                                    )
-                                                    Toast.makeText(this@QuickPlanActivity, "Produk $trimmedItem diperbarui", Toast.LENGTH_SHORT).show()
-                                                }
-                                                editingItemId = null
-                                            } else {
-                                                draftItems.add(
-                                                    QuickDraftPlanItem(
-                                                        productName = trimmedItem,
-                                                        targetQuantity = currentInputQty,
-                                                        estimatedUnitPrice = currentInputPrice,
-                                                        unit = unit.trim().ifEmpty { "kg" }
-                                                    )
-                                                )
-                                                Toast.makeText(this@QuickPlanActivity, "Produk $trimmedItem ditambahkan ke rencana!", Toast.LENGTH_SHORT).show()
-                                            }
-
-                                            // Clear item input form for next product
-                                            itemName = ""
-                                            targetQtyStr = ""
-                                            estimatedPriceStr = ""
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = { addOrUpdateDraftItem() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .bringIntoViewRequester(addBtnBringIntoView)
+                                            .testTag("quick_plan_inline_add_button"),
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (editingItemId != null) Color(0xFF0284C7) else Color(0xFF1E293B)
@@ -928,101 +969,169 @@ class QuickPlanActivity : ComponentActivity() {
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (hasChanges) showDiscardConfirm = true else finish()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
-                                ) {
-                                    Text("Batal")
-                                }
+                                    OutlinedButton(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            if (hasChanges) showDiscardConfirm = true else finish()
+                                        },
+                                        modifier = Modifier
+                                            .weight(0.75f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("quick_plan_cancel_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
+                                    ) {
+                                        Text(
+                                            text = "Batal",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 13.sp
+                                        )
+                                    }
 
-                                Button(
-                                    onClick = {
-                                        val trimmedSupplier = supplierName.trim()
-                                        if (trimmedSupplier.isBlank()) {
-                                            Toast.makeText(this@QuickPlanActivity, "Nama supplier/lokasi tidak boleh kosong", Toast.LENGTH_SHORT).show()
-                                            return@Button
-                                        }
+                                    FilledTonalButton(
+                                        onClick = { addOrUpdateDraftItem() },
+                                        modifier = Modifier
+                                            .weight(1.05f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("quick_plan_sticky_add_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = Color(0xFF1E293B),
+                                            contentColor = Color(0xFF38BDF8)
+                                        ),
+                                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.7f))
+                                    ) {
+                                        Icon(
+                                            if (editingItemId != null) Icons.Default.Check else Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (editingItemId != null) "Perbarui" else "Daftar",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
 
-                                        // Auto-add current input form if user hasn't clicked "+ Tambah" yet
-                                        val currentItemName = itemName.trim()
-                                        if (currentItemName.isNotBlank() && currentInputQty > 0) {
-                                            draftItems.add(
-                                                QuickDraftPlanItem(
-                                                    productName = currentItemName,
-                                                    targetQuantity = currentInputQty,
-                                                    estimatedUnitPrice = currentInputPrice,
-                                                    unit = unit.trim().ifEmpty { "kg" }
-                                                )
-                                            )
-                                            itemName = ""
-                                            targetQtyStr = ""
-                                            estimatedPriceStr = ""
-                                        }
+                                    Button(
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                            val trimmedSupplier = supplierName.trim()
+                                            if (trimmedSupplier.isBlank()) {
+                                                Toast.makeText(this@QuickPlanActivity, "Nama supplier/lokasi tidak boleh kosong", Toast.LENGTH_SHORT).show()
+                                                return@Button
+                                            }
 
-                                        if (draftItems.isEmpty()) {
-                                            Toast.makeText(this@QuickPlanActivity, "Tambahkan minimal 1 produk ke rencana kulakan", Toast.LENGTH_SHORT).show()
-                                            return@Button
-                                        }
-
-                                        isSaving = true
-                                        coroutineScope.launch {
-                                            try {
-                                                withContext(Dispatchers.IO) {
-                                                    val now = System.currentTimeMillis()
-                                                    val plan = ProcurementPlanEntity(
-                                                        date = now,
-                                                        supplierName = trimmedSupplier
-                                                    )
-                                                    val itemsToInsert = draftItems.map { draft ->
-                                                        ProcurementItemEntity(
-                                                            productName = draft.productName,
-                                                            targetQuantity = draft.targetQuantity,
-                                                            estimatedUnitPrice = draft.estimatedUnitPrice,
-                                                            unit = draft.unit,
-                                                            isBought = false
+                                            // Auto-add or update current input form if user hasn't clicked "+ Daftar" yet
+                                            val currentItemName = itemName.trim()
+                                            if (currentItemName.isNotBlank() && currentInputQty > 0) {
+                                                if (editingItemId != null) {
+                                                    val editIndex = draftItems.indexOfFirst { it.id == editingItemId }
+                                                    if (editIndex >= 0) {
+                                                        draftItems[editIndex] = QuickDraftPlanItem(
+                                                            id = editingItemId!!,
+                                                            productName = currentItemName,
+                                                            targetQuantity = currentInputQty,
+                                                            estimatedUnitPrice = currentInputPrice,
+                                                            unit = unit.trim().ifEmpty { "kg" }
                                                         )
                                                     }
-                                                    dao.insertProcurementPlanWithItems(plan, itemsToInsert)
-
-                                                    // Notify widget immediately
-                                                    TobaccoAppWidgetProvider.notifyDataChanged(applicationContext)
+                                                    editingItemId = null
+                                                } else {
+                                                    draftItems.add(
+                                                        QuickDraftPlanItem(
+                                                            productName = currentItemName,
+                                                            targetQuantity = currentInputQty,
+                                                            estimatedUnitPrice = currentInputPrice,
+                                                            unit = unit.trim().ifEmpty { "kg" }
+                                                        )
+                                                    )
                                                 }
+                                                itemName = ""
+                                                targetQtyStr = ""
+                                                estimatedPriceStr = ""
+                                            }
 
-                                                withContext(Dispatchers.Main) {
-                                                    Toast.makeText(
-                                                        this@QuickPlanActivity,
-                                                        "Rencana kulakan $trimmedSupplier (${draftItems.size} produk) tersimpan!",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                    finish()
-                                                }
-                                            } catch (e: Exception) {
-                                                withContext(Dispatchers.Main) {
-                                                    isSaving = false
-                                                    Toast.makeText(this@QuickPlanActivity, "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                                            if (draftItems.isEmpty()) {
+                                                Toast.makeText(this@QuickPlanActivity, "Tambahkan minimal 1 produk ke rencana kulakan", Toast.LENGTH_SHORT).show()
+                                                return@Button
+                                            }
+
+                                            isSaving = true
+                                            coroutineScope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        val now = System.currentTimeMillis()
+                                                        val plan = ProcurementPlanEntity(
+                                                            date = now,
+                                                            supplierName = trimmedSupplier
+                                                        )
+                                                        val itemsToInsert = draftItems.map { draft ->
+                                                            ProcurementItemEntity(
+                                                                productName = draft.productName,
+                                                                targetQuantity = draft.targetQuantity,
+                                                                estimatedUnitPrice = draft.estimatedUnitPrice,
+                                                                unit = draft.unit,
+                                                                isBought = false
+                                                            )
+                                                        }
+                                                        dao.insertProcurementPlanWithItems(plan, itemsToInsert)
+
+                                                        // Notify widget immediately & update local auto-backup
+                                                        TobaccoAppWidgetProvider.notifyDataChanged(applicationContext)
+                                                        com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper.exportLocalAutoBackupFromDao(
+                                                            applicationContext,
+                                                            dao
+                                                        )
+                                                    }
+
+                                                    withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            this@QuickPlanActivity,
+                                                            "Rencana kulakan $trimmedSupplier (${draftItems.size} produk) tersimpan!",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                        finish()
+                                                    }
+                                                } catch (e: Exception) {
+                                                    withContext(Dispatchers.Main) {
+                                                        isSaving = false
+                                                        Toast.makeText(this@QuickPlanActivity, "Gagal: ${e.message}", Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
-                                    enabled = !isSaving,
-                                    modifier = Modifier.weight(1.6f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
-                                ) {
-                                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (draftItems.size > 1) "Simpan Rencana (${draftItems.size} Produk)" else "Simpan Rencana",
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                        },
+                                        enabled = !isSaving,
+                                        modifier = Modifier
+                                            .weight(1.1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("quick_plan_save_button"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7))
+                                    ) {
+                                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = if (draftItems.size > 1) "Simpan (${draftItems.size})" else "Simpan",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                            }
                             } // End pinned footer
                         }
                     }

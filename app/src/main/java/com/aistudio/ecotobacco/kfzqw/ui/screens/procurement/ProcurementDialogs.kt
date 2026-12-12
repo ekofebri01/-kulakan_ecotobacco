@@ -119,6 +119,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -199,6 +200,7 @@ fun AddEditPlanDialog(
     var showExitConfirmation by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     BackHandler(enabled = !showExitConfirmation && !showAddItem) {
         if (itemsToBuy.isNotEmpty() || supplierName.isNotBlank()) {
@@ -493,7 +495,12 @@ fun AddEditPlanDialog(
                                         .menuAnchor(),
                                     shape = RoundedCornerShape(14.dp),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                        }
+                                    ),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = primaryColor,
                                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
@@ -892,7 +899,12 @@ fun AddEditPlanDialog(
                                                         keyboardType = KeyboardType.Number,
                                                         imeAction = ImeAction.Done
                                                     ),
-                                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                                    keyboardActions = KeyboardActions(
+                                                        onDone = {
+                                                            focusManager.clearFocus()
+                                                            keyboardController?.hide()
+                                                        }
+                                                    ),
                                                     singleLine = true
                                                 )
                                             }
@@ -1063,6 +1075,7 @@ fun AddItemDialog(
     val surfaceVariant = MaterialTheme.colorScheme.surfaceVariant
 
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val parsedQty = qtyStr.toDoubleOrNull() ?: 0.0
     val parsedPrice = priceStr.toDoubleOrNull() ?: 0.0
     val liveSubtotal = parsedQty * parsedPrice
@@ -1201,7 +1214,12 @@ fun AddItemDialog(
                     },
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                    ),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = primaryColor,
                         focusedLabelColor = primaryColor,
@@ -1544,7 +1562,12 @@ fun AddItemDialog(
                                 keyboardType = KeyboardType.Number,
                                 imeAction = ImeAction.Done
                             ),
-                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                }
+                            ),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = primaryColor,
                                 focusedLabelColor = primaryColor,

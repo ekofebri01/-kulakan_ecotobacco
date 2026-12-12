@@ -9,6 +9,7 @@ import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProcurementPlanWithItem
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.TransactionEntity
 import com.aistudio.ecotobacco.kfzqw.data.repository.TobaccoRepository
+import com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper
 import com.aistudio.ecotobacco.kfzqw.data.remote.DriveBackupFile
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -36,7 +37,8 @@ data class FirestoreSyncResult(
     val uploadedProducts: Int,
     val uploadedTransactions: Int,
     val uploadedPlans: Int,
-    val timestamp: Long
+    val timestamp: Long,
+    val uploadedCategories: Int = 0
 )
 
 data class FirestoreRestoreResult(
@@ -44,7 +46,8 @@ data class FirestoreRestoreResult(
     val restoredTransactions: Int,
     val restoredPlans: Int,
     val timestamp: Long,
-    val backupJson: String? = null
+    val backupJson: String? = null,
+    val restoredCategories: Int = 0
 )
 
 class FirebaseFirestoreSyncHelper(private val context: Context) {
@@ -169,7 +172,11 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                             "sellingPrice" to p.sellingPrice,
                             "sellingUnit" to p.sellingUnit,
                             "contentQuantity" to p.contentQuantity,
-                            "updatedAt" to now
+                            "category" to p.category,
+                            "subCategory" to p.subCategory,
+                            "stock" to p.stock,
+                            "barcode" to p.barcode,
+                            "updatedAt" to p.updatedAt
                         )
                         batch.set(pDoc, pData, SetOptions.merge())
                     }
@@ -198,9 +205,15 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                             "quantity" to tx.quantity,
                             "unitPrice" to tx.unitPrice,
                             "total" to tx.total,
-                            "supplier" to (tx.supplier ?: ""),
-                            "unit" to (tx.unit ?: "kg"),
+                            "supplier" to tx.supplier,
+                            "unit" to tx.unit,
                             "isDeleted" to tx.isDeleted,
+                            "invoiceNumber" to tx.invoiceNumber,
+                            "totalAmount" to tx.totalAmount,
+                            "paymentMethod" to tx.paymentMethod,
+                            "cashierName" to tx.cashierName,
+                            "itemsJson" to tx.itemsJson,
+                            "timestamp" to tx.timestamp,
                             "updatedAt" to now
                         )
                         batch.set(txDoc, txData, SetOptions.merge())
@@ -216,30 +229,56 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
             // 4. Batch write procurement plans
             if (plans.isNotEmpty()) {
                 _syncMessage.value = "Mengunggah rencana kulakan..."
-                val planBatch = fs.batch()
-                for (planWithItems in plans) {
-                    val planDoc = userDoc.collection("procurement_plans").document(planWithItems.plan.id.toString())
-                    val itemsList = planWithItems.items.map { item ->
-                        hashMapOf(
-                            "id" to item.id,
-                            "planId" to item.planId,
-                            "productName" to item.productName,
-                            "targetQuantity" to item.targetQuantity,
-                            "estimatedUnitPrice" to item.estimatedUnitPrice,
-                            "unit" to item.unit,
-                            "isBought" to item.isBought
+                for (planChunk in plans.chunked(200)) {
+                    val planBatch = fs.batch()
+                    for (planWithItems in planChunk) {
+                        val planDoc = userDoc.collection("procurement_plans").document(planWithItems.plan.id.toString())
+                        val itemsList = planWithItems.items.map { item ->
+                            hashMapOf(
+                                "id" to item.id,
+                                "planId" to item.planId,
+                                "productName" to item.productName,
+                                "targetQuantity" to item.targetQuantity,
+                                "estimatedUnitPrice" to item.estimatedUnitPrice,
+                                "quantity" to item.quantity,
+                                "estimatedPrice" to item.estimatedPrice,
+                                "unit" to item.unit,
+                                "isBought" to item.isBought
+                            )
+                        }
+                        val planData = hashMapOf(
+                            "id" to planWithItems.plan.id,
+                            "date" to planWithItems.plan.date,
+                            "supplierName" to planWithItems.plan.supplierName,
+                            "title" to planWithItems.plan.title,
+                            "status" to planWithItems.plan.status,
+                            "notes" to planWithItems.plan.notes,
+                            "createdAt" to planWithItems.plan.createdAt,
+                            "items" to itemsList,
+                            "updatedAt" to now
                         )
+                        planBatch.set(planDoc, planData, SetOptions.merge())
                     }
-                    val planData = hashMapOf(
-                        "id" to planWithItems.plan.id,
-                        "date" to planWithItems.plan.date,
-                        "supplierName" to planWithItems.plan.supplierName,
-                        "items" to itemsList,
-                        "updatedAt" to now
-                    )
-                    planBatch.set(planDoc, planData, SetOptions.merge())
+                    planBatch.commit().await()
                 }
-                planBatch.commit().await()
+            }
+
+            // 4b. Batch write categories
+            if (categories.isNotEmpty()) {
+                _syncMessage.value = "Mengunggah daftar kategori..."
+                for (catChunk in categories.chunked(200)) {
+                    val catBatch = fs.batch()
+                    for (cat in catChunk) {
+                        val catDoc = userDoc.collection("categories").document(cat.id.toString())
+                        val catData = hashMapOf(
+                            "id" to cat.id,
+                            "name" to cat.name,
+                            "updatedAt" to now
+                        )
+                        catBatch.set(catDoc, catData, SetOptions.merge())
+                    }
+                    catBatch.commit().await()
+                }
             }
             _syncProgress.value = 0.95f
 
@@ -254,6 +293,7 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                     "productCount" to products.size,
                     "transactionCount" to transactions.size,
                     "planCount" to plans.size,
+                    "categoryCount" to categories.size,
                     "source" to "Cloud Firestore",
                     "jsonData" to (backupJson ?: "")
                 )
@@ -281,7 +321,8 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                 uploadedProducts = products.size,
                 uploadedTransactions = transactions.size,
                 uploadedPlans = plans.size,
-                timestamp = now
+                timestamp = now,
+                uploadedCategories = categories.size
             )
             return@withTimeout Result.success(result)
           }
@@ -488,7 +529,7 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
         try {
             val userDoc = fs.collection("users").document(userId)
 
-            // 0. Fetch backup JSON with settings if available
+            // 0. Fetch backup JSON with settings & tombstones if available
             var restoredBackupJson: String? = null
             try {
                 val backupDoc = userDoc.collection("data").document("latest_backup").get().await()
@@ -499,47 +540,113 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                 Log.w("FirestoreSyncHelper", "Fetch latest_backup notice: ${e.message}")
             }
 
-            // 1. Fetch products
+            val parsedBundle = restoredBackupJson?.let { json ->
+                try {
+                    BackupSerializationHelper.fromJsonLenient(json) ?: BackupSerializationHelper.parseFlexibleBundle(json)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val deletedProductNames = (parsedBundle?.deletedProducts ?: emptyList())
+                .map { it.trim().lowercase(Locale.ROOT) }
+                .toSet()
+            val deletedTxKeys = (parsedBundle?.deletedTransactions ?: emptyList()).toSet()
+
+            // 1. Fetch & merge products (without colliding auto-increment IDs)
+            val existingProductsByName = repository.getAllProductsDirect()
+                .associateBy { it.name.trim().lowercase(Locale.ROOT) }
             val productsSnapshot = userDoc.collection("products").get().await()
             var restoredProducts = 0
             for (doc in productsSnapshot.documents) {
-                val name = doc.getString("name") ?: continue
+                val name = doc.getString("name")?.trim() ?: continue
+                if (name.isBlank()) continue
+                val key = name.lowercase(Locale.ROOT)
+                if (deletedProductNames.contains(key)) continue
+
                 val price = doc.getDouble("price") ?: 0.0
                 val unit = doc.getString("unit") ?: "kg"
                 val sellingPrice = doc.getDouble("sellingPrice") ?: 0.0
                 val sellingUnit = doc.getString("sellingUnit") ?: "pcs"
                 val contentQuantity = doc.getDouble("contentQuantity") ?: 1.0
+                val category = doc.getString("category") ?: "Umum"
+                val subCategory = doc.getString("subCategory") ?: "Umum"
+                val stock = (doc.getLong("stock") ?: 0L).toInt()
+                val barcode = doc.getString("barcode") ?: ""
+                val updatedAt = doc.getLong("updatedAt") ?: System.currentTimeMillis()
 
-                repository.insertProduct(
-                    ProductEntity(
-                        id = doc.getLong("id") ?: 0L,
-                        name = name,
-                        price = price,
-                        unit = unit,
-                        sellingPrice = sellingPrice,
-                        sellingUnit = sellingUnit,
-                        contentQuantity = contentQuantity
+                val existing = existingProductsByName[key]
+                if (existing == null) {
+                    repository.insertProduct(
+                        ProductEntity(
+                            id = 0L,
+                            name = name,
+                            price = price,
+                            unit = unit,
+                            sellingPrice = sellingPrice,
+                            sellingUnit = sellingUnit,
+                            contentQuantity = contentQuantity,
+                            category = category,
+                            subCategory = subCategory,
+                            stock = stock,
+                            barcode = barcode,
+                            updatedAt = updatedAt
+                        )
                     )
-                )
-                restoredProducts++
+                    restoredProducts++
+                } else if (updatedAt > existing.updatedAt ||
+                    (existing.sellingPrice <= 0.0 && sellingPrice > 0.0) ||
+                    (existing.category.isBlank() && category.isNotBlank()) ||
+                    (existing.barcode.isBlank() && barcode.isNotBlank())
+                ) {
+                    repository.updateProduct(
+                        existing.copy(
+                            price = if (price > 0) price else existing.price,
+                            unit = unit.ifBlank { existing.unit },
+                            sellingPrice = if (sellingPrice > 0) sellingPrice else existing.sellingPrice,
+                            sellingUnit = sellingUnit.ifBlank { existing.sellingUnit },
+                            contentQuantity = if (contentQuantity > 0) contentQuantity else existing.contentQuantity,
+                            category = category.ifBlank { existing.category },
+                            subCategory = subCategory.ifBlank { existing.subCategory },
+                            stock = if (updatedAt > existing.updatedAt) stock else maxOf(existing.stock, stock),
+                            barcode = barcode.ifBlank { existing.barcode },
+                            updatedAt = maxOf(existing.updatedAt, updatedAt)
+                        )
+                    )
+                    restoredProducts++
+                }
             }
 
-            // 2. Fetch transactions
+            // 2. Fetch & merge transactions
+            val existingTxKeys = repository.getAllTransactionsDirect()
+                .filter { !it.isDeleted }
+                .map {
+                    BackupSerializationHelper.getTransactionKey(
+                        it.date, it.productName, it.quantity, it.unitPrice, it.supplier
+                    )
+                }
+                .toMutableSet()
             val txSnapshot = userDoc.collection("transactions").get().await()
             var restoredTransactions = 0
             for (doc in txSnapshot.documents) {
-                val productName = doc.getString("productName") ?: continue
+                val productName = doc.getString("productName")?.trim() ?: continue
+                if (productName.isBlank()) continue
+                val isDeletedBool = doc.getBoolean("isDeleted") ?: false
+                if (isDeletedBool) continue
+
                 val quantity = doc.getDouble("quantity") ?: 0.0
                 val unitPrice = doc.getDouble("unitPrice") ?: 0.0
                 val total = doc.getDouble("total") ?: (quantity * unitPrice)
                 val date = doc.getLong("date") ?: System.currentTimeMillis()
                 val supplier = doc.getString("supplier") ?: ""
                 val unit = doc.getString("unit") ?: "kg"
-                val isDeletedBool = doc.getBoolean("isDeleted") ?: false
+                val key = BackupSerializationHelper.getTransactionKey(
+                    date, productName, quantity, unitPrice, supplier
+                )
+                if (deletedTxKeys.contains(key) || existingTxKeys.contains(key)) continue
 
                 repository.insertTransaction(
                     TransactionEntity(
-                        id = doc.getLong("id") ?: 0L,
+                        id = 0L,
                         date = date,
                         productName = productName,
                         quantity = quantity,
@@ -547,40 +654,100 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                         total = total,
                         supplier = supplier,
                         unit = unit,
-                        isDeleted = isDeletedBool
+                        isDeleted = false,
+                        invoiceNumber = doc.getString("invoiceNumber") ?: "",
+                        totalAmount = doc.getDouble("totalAmount") ?: 0.0,
+                        paymentMethod = (doc.getString("paymentMethod") ?: "Tunai").ifBlank { "Tunai" },
+                        cashierName = (doc.getString("cashierName") ?: "Kasir").ifBlank { "Kasir" },
+                        itemsJson = doc.getString("itemsJson") ?: "",
+                        timestamp = doc.getLong("timestamp") ?: date
                     )
                 )
+                existingTxKeys.add(key)
                 restoredTransactions++
             }
 
-            // 3. Fetch procurement plans
+            // 3. Fetch & merge procurement plans
+            val existingPlans = repository.getAllProcurementPlansDirect().toMutableList()
             val plansSnapshot = userDoc.collection("procurement_plans").get().await()
             var restoredPlans = 0
             for (doc in plansSnapshot.documents) {
                 val supplierName = doc.getString("supplierName") ?: ""
                 val date = doc.getLong("date") ?: System.currentTimeMillis()
-                val plan = ProcurementPlanEntity(
-                    id = doc.getLong("id") ?: 0L,
-                    date = date,
-                    supplierName = supplierName
-                )
+                val title = doc.getString("title") ?: ""
+                val status = (doc.getString("status") ?: "Pending").ifBlank { "Pending" }
+                val notes = doc.getString("notes") ?: ""
+                val createdAt = doc.getLong("createdAt") ?: date
 
                 @Suppress("UNCHECKED_CAST")
                 val itemsData = doc.get("items") as? List<Map<String, Any>>
                 val items = itemsData?.map { itemMap ->
                     ProcurementItemEntity(
-                        id = (itemMap["id"] as? Number)?.toLong() ?: 0L,
-                        planId = plan.id,
+                        id = 0L,
+                        planId = 0L,
                         productName = (itemMap["productName"] as? String) ?: "",
                         targetQuantity = (itemMap["targetQuantity"] as? Number)?.toDouble() ?: 0.0,
                         estimatedUnitPrice = (itemMap["estimatedUnitPrice"] as? Number)?.toDouble() ?: 0.0,
+                        quantity = (itemMap["quantity"] as? Number)?.toInt() ?: 0,
+                        estimatedPrice = (itemMap["estimatedPrice"] as? Number)?.toDouble() ?: 0.0,
                         unit = (itemMap["unit"] as? String) ?: "kg",
                         isBought = (itemMap["isBought"] as? Boolean) ?: false
                     )
                 } ?: emptyList()
 
-                repository.insertProcurementPlanWithItems(plan, items)
-                restoredPlans++
+                val existingMatch = existingPlans.firstOrNull {
+                    it.plan.date == date && it.plan.supplierName.equals(supplierName, ignoreCase = true)
+                }
+                if (existingMatch == null) {
+                    val plan = ProcurementPlanEntity(
+                        id = 0L,
+                        date = date,
+                        supplierName = supplierName,
+                        title = title,
+                        status = status,
+                        notes = notes,
+                        createdAt = createdAt
+                    )
+                    val insertedPlanId = repository.insertProcurementPlanWithItems(plan, items)
+                    existingPlans.add(ProcurementPlanWithItems(plan.copy(id = insertedPlanId), items))
+                    restoredPlans++
+                } else {
+                    val updatedPlan = existingMatch.plan.copy(
+                        title = existingMatch.plan.title.ifBlank { title },
+                        status = if (status.isNotBlank()) status else existingMatch.plan.status,
+                        notes = existingMatch.plan.notes.ifBlank { notes }
+                    )
+                    val existingItemMap = existingMatch.items.associateBy {
+                        "${it.productName.trim().lowercase(Locale.ROOT)}|${it.unit.trim().lowercase(Locale.ROOT)}"
+                    }
+                    val missingItems = items.filter { item ->
+                        !existingItemMap.containsKey("${item.productName.trim().lowercase(Locale.ROOT)}|${item.unit.trim().lowercase(Locale.ROOT)}")
+                    }
+                    if (updatedPlan != existingMatch.plan || missingItems.isNotEmpty()) {
+                        val mergedItems = existingMatch.items + missingItems
+                        repository.updateProcurementPlanWithItems(updatedPlan, mergedItems)
+                        restoredPlans++
+                    }
+                }
+            }
+
+            // 4. Fetch & merge categories
+            val existingCategoryNames = repository.getAllCategoriesDirect()
+                .map { it.name.trim().lowercase(Locale.ROOT) }
+                .toMutableSet()
+            var restoredCategories = 0
+            try {
+                val catSnapshot = userDoc.collection("categories").get().await()
+                for (doc in catSnapshot.documents) {
+                    val catName = doc.getString("name")?.trim() ?: continue
+                    val key = catName.lowercase(Locale.ROOT)
+                    if (catName.isNotEmpty() && existingCategoryNames.add(key)) {
+                        repository.insertCategory(CategoryEntity(id = 0L, name = catName))
+                        restoredCategories++
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("FirestoreSyncHelper", "Fetch categories notice: ${e.message}")
             }
 
             val now = System.currentTimeMillis()
@@ -597,7 +764,8 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                     restoredTransactions = restoredTransactions,
                     restoredPlans = restoredPlans,
                     timestamp = now,
-                    backupJson = restoredBackupJson
+                    backupJson = restoredBackupJson,
+                    restoredCategories = restoredCategories
                 )
             )
         } catch (e: Exception) {
@@ -633,7 +801,11 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                 "sellingPrice" to product.sellingPrice,
                 "sellingUnit" to product.sellingUnit,
                 "contentQuantity" to product.contentQuantity,
-                "updatedAt" to System.currentTimeMillis()
+                "category" to product.category,
+                "subCategory" to product.subCategory,
+                "stock" to product.stock,
+                "barcode" to product.barcode,
+                "updatedAt" to product.updatedAt
             )
             pDoc.set(pData, SetOptions.merge()).await()
         } catch (e: Exception) {
@@ -657,9 +829,15 @@ class FirebaseFirestoreSyncHelper(private val context: Context) {
                 "quantity" to tx.quantity,
                 "unitPrice" to tx.unitPrice,
                 "total" to tx.total,
-                "supplier" to (tx.supplier ?: ""),
-                "unit" to (tx.unit ?: "kg"),
+                "supplier" to tx.supplier,
+                "unit" to tx.unit,
                 "isDeleted" to tx.isDeleted,
+                "invoiceNumber" to tx.invoiceNumber,
+                "totalAmount" to tx.totalAmount,
+                "paymentMethod" to tx.paymentMethod,
+                "cashierName" to tx.cashierName,
+                "itemsJson" to tx.itemsJson,
+                "timestamp" to tx.timestamp,
                 "updatedAt" to System.currentTimeMillis()
             )
             txDoc.set(txData, SetOptions.merge()).await()

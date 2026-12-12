@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -74,10 +76,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -370,6 +375,7 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .widthIn(max = 720.dp)
+                        .consumeWindowInsets(innerPadding)
                         .imePadding()
                         .verticalScroll(scrollState)
                         .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -494,6 +500,8 @@ fun SettingsScreen(
     }
 
     if (showRepoSettingsDialog) {
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
         KeyboardSafeModal(
             onDismiss = { showRepoSettingsDialog = false },
             maxWidth = 480.dp,
@@ -511,16 +519,22 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { showRepoSettingsDialog = false }) {
+                    TextButton(
+                        onClick = { showRepoSettingsDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text("Batal")
                     }
-                    Button(onClick = {
-                        if (repoSettingInput.isNotBlank()) {
-                            viewModel.setGitHubRepo(repoSettingInput)
-                        }
-                        showRepoSettingsDialog = false
-                        Toast.makeText(context, "Target repository disimpan.", Toast.LENGTH_SHORT).show()
-                    }) {
+                    Button(
+                        onClick = {
+                            if (repoSettingInput.isNotBlank()) {
+                                viewModel.setGitHubRepo(repoSettingInput)
+                            }
+                            showRepoSettingsDialog = false
+                            Toast.makeText(context, "Target repository disimpan.", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text("Simpan")
                     }
                 }
@@ -543,6 +557,12 @@ fun SettingsScreen(
                     placeholder = { Text("ekofebri01/-kulakan_ecotobacco") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewOnFocus()
@@ -605,6 +625,8 @@ fun SettingsScreen(
     }
 
     if (showEmailLoginDialog) {
+        val focusManager = LocalFocusManager.current
+        val keyboardController = LocalSoftwareKeyboardController.current
         KeyboardSafeModal(
             onDismiss = { showEmailLoginDialog = false },
             maxWidth = 480.dp,
@@ -622,7 +644,10 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = { showEmailLoginDialog = false }) {
+                    TextButton(
+                        onClick = { showEmailLoginDialog = false },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
                         Text("Batal")
                     }
                     Button(
@@ -641,6 +666,7 @@ fun SettingsScreen(
                                 Toast.makeText(context, "Masukkan email yang valid & sandi minimal 6 karakter", Toast.LENGTH_SHORT).show()
                             }
                         },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("Masuk / Daftar")
@@ -667,6 +693,7 @@ fun SettingsScreen(
                         keyboardType = KeyboardType.Email,
                         imeAction = ImeAction.Next
                     ),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .bringIntoViewOnFocus()
@@ -680,6 +707,12 @@ fun SettingsScreen(
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                        }
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

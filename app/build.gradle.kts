@@ -13,8 +13,8 @@ android {
         applicationId = "com.ekofebri.ecotobacco"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30
-        versionName = "5.8"
+        versionCode = 31
+        versionName = "5.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

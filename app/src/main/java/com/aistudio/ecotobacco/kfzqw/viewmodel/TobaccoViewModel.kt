@@ -29,11 +29,11 @@ import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.data.local.entities.TransactionEntity
 import com.aistudio.ecotobacco.kfzqw.data.remote.AppSettingsSyncModel
 import com.aistudio.ecotobacco.kfzqw.data.remote.AutoBackupInfo
+import com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper
+import com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper.toSyncModel
+import com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper.toWidgetConfig
 import com.aistudio.ecotobacco.kfzqw.data.remote.DriveBackupFile
 import com.aistudio.ecotobacco.kfzqw.data.remote.GoogleDriveSyncHelper
-import com.aistudio.ecotobacco.kfzqw.data.remote.ProcurementItemSyncModel
-import com.aistudio.ecotobacco.kfzqw.data.remote.ProcurementPlanSyncModel
-import com.aistudio.ecotobacco.kfzqw.data.remote.ProductSyncModel
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncDataBundle
 import com.aistudio.ecotobacco.kfzqw.data.remote.SyncStatus
 import com.aistudio.ecotobacco.kfzqw.data.remote.TransactionSyncModel
@@ -46,8 +46,6 @@ import com.aistudio.ecotobacco.kfzqw.scanner.model.ScannedItem
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.squareup.moshi.Moshi
-import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -61,10 +59,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -133,6 +129,7 @@ class TobaccoViewModel(
             val newList = current.toList().sorted()
             _customSubCategories.value = newList
             appPrefs?.edit { putStringSet("custom_sub_categories", current) }
+            triggerAutoSync(forceOverwriteRemote = true)
         }
     }
 
@@ -143,6 +140,7 @@ class TobaccoViewModel(
             val newList = current.toList().sorted()
             _customSubCategories.value = newList
             appPrefs?.edit { putStringSet("custom_sub_categories", current) }
+            triggerAutoSync(forceOverwriteRemote = true)
         }
     }
 
@@ -152,6 +150,7 @@ class TobaccoViewModel(
             val newList = current.toList().sorted()
             _customSubCategories.value = newList
             appPrefs?.edit { putStringSet("custom_sub_categories", current) }
+            triggerAutoSync(forceOverwriteRemote = true)
         }
     }
 
@@ -187,6 +186,7 @@ class TobaccoViewModel(
         val normalized = normalizeReportFilter(filter)
         _defaultReportFilter.value = normalized
         appPrefs.edit { putString("default_report_filter", normalized) }
+        triggerAutoSync(forceOverwriteRemote = true)
     }
 
     private val _widgetDisplayConfig = MutableStateFlow(
@@ -201,13 +201,13 @@ class TobaccoViewModel(
         val updated = transform(_widgetDisplayConfig.value)
         _widgetDisplayConfig.value = updated
         com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.save(getApplication(), updated)
-        notifyWidgetUpdate()
+        triggerAutoSync(forceOverwriteRemote = true)
     }
 
     fun resetWidgetDisplayConfig() {
         val resetConfig = com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.reset(getApplication())
         _widgetDisplayConfig.value = resetConfig
-        notifyWidgetUpdate()
+        triggerAutoSync(forceOverwriteRemote = true)
     }
 
     companion object {
@@ -337,7 +337,7 @@ class TobaccoViewModel(
 
     private val customUnitLock = Any()
 
-    fun addCustomUnit(unit: String) {
+    private fun addCustomUnitInternal(unit: String) {
         val cleaned = unit.trim()
         if (cleaned.isBlank() || cleaned.equals("Custom", ignoreCase = true) || cleaned.equals("unit", ignoreCase = true)) {
             return
@@ -353,6 +353,11 @@ class TobaccoViewModel(
         }
     }
 
+    fun addCustomUnit(unit: String) {
+        addCustomUnitInternal(unit)
+        triggerAutoSync(forceOverwriteRemote = true)
+    }
+
     fun updateCustomUnit(oldUnit: String, newUnit: String) {
         val current = _customUnits.value.toMutableSet()
         if (current.remove(oldUnit)) {
@@ -360,6 +365,7 @@ class TobaccoViewModel(
             val newList = current.toList().sorted()
             _customUnits.value = newList
             appPrefs?.edit { putStringSet("custom_units", current) }
+            triggerAutoSync(forceOverwriteRemote = true)
         }
     }
 
@@ -369,6 +375,7 @@ class TobaccoViewModel(
             val newList = current.toList().sorted()
             _customUnits.value = newList
             appPrefs?.edit { putStringSet("custom_units", current) }
+            triggerAutoSync(forceOverwriteRemote = true)
         }
     }
 
@@ -462,14 +469,11 @@ class TobaccoViewModel(
                 var plCount = 0
                 try {
                     val text = targetFile.readText()
-                    val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-                    val adapter = moshi.adapter(SyncDataBundle::class.java)
-                    val bundle = adapter.fromJson(text)
-                    if (bundle != null) {
-                        pCount = bundle.products.size
-                        txCount = bundle.transactions.size
-                        plCount = bundle.procurementPlans?.size ?: 0
-                    }
+                    val bundle = BackupSerializationHelper.fromJsonLenient(text)
+                        ?: BackupSerializationHelper.parseFlexibleBundle(text)
+                    pCount = bundle.products.size
+                    txCount = bundle.transactions.size
+                    plCount = bundle.procurementPlans?.size ?: 0
                 } catch (e: Exception) {
                     AppLogger.w("Backup", "Quick read auto backup info: ${e.message}")
                 }
@@ -1013,9 +1017,15 @@ class TobaccoViewModel(
     }
 
     fun getGitHubRepo(): String = githubUpdateManager.getTargetRepository()
-    fun setGitHubRepo(repo: String) { githubUpdateManager.setTargetRepository(repo) }
+    fun setGitHubRepo(repo: String) {
+        githubUpdateManager.setTargetRepository(repo)
+        triggerAutoSync(forceOverwriteRemote = true)
+    }
     fun isAutoCheckUpdateEnabled(): Boolean = githubUpdateManager.isAutoCheckEnabled()
-    fun setAutoCheckUpdateEnabled(enabled: Boolean) { githubUpdateManager.setAutoCheckEnabled(enabled) }
+    fun setAutoCheckUpdateEnabled(enabled: Boolean) {
+        githubUpdateManager.setAutoCheckEnabled(enabled)
+        triggerAutoSync(forceOverwriteRemote = true)
+    }
 
     fun isAutoSyncEnabled(): Boolean = syncHelper.isAutoSyncEnabled
     fun setAutoSyncEnabled(enabled: Boolean) { syncHelper.isAutoSyncEnabled = enabled }
@@ -1177,6 +1187,58 @@ class TobaccoViewModel(
         }
     }
 
+    private suspend fun applyRestoredAppSettings(settings: com.aistudio.ecotobacco.kfzqw.data.remote.AppSettingsSyncModel) {
+        _themeMode.value = settings.themeMode
+        _customColor.value = settings.customColor
+        _fontSizeScale.value = settings.fontSizeScale
+        _paddingScale.value = settings.paddingScale
+        _buttonHeight.value = settings.buttonHeight
+        _cornerRadius.value = settings.cornerRadius
+        _customTextColor.value = settings.customTextColor
+        _customBackgroundColor.value = settings.customBackgroundColor
+        _showMatrixBackground.value = settings.showMatrixBackground
+
+        val normalizedFilter = normalizeReportFilter(settings.defaultReportFilter)
+        _defaultReportFilter.value = normalizedFilter
+
+        val unitSet = settings.customUnits.toSet()
+        _customUnits.value = settings.customUnits.sorted()
+        val subCatSet = settings.customSubCategories.toSet()
+        _customSubCategories.value = settings.customSubCategories.sorted()
+
+        appPrefs.edit {
+            putString("theme_mode", settings.themeMode)
+            putInt("custom_color", settings.customColor)
+            putFloat("ui_font_size_scale", settings.fontSizeScale)
+            putFloat("ui_padding_scale", settings.paddingScale)
+            putInt("ui_button_height", settings.buttonHeight)
+            putInt("ui_corner_radius", settings.cornerRadius)
+            putInt("ui_custom_text_color", settings.customTextColor)
+            putInt("ui_custom_bg_color", settings.customBackgroundColor)
+            putBoolean("ui_show_matrix_bg", settings.showMatrixBackground)
+            putString("default_report_filter", normalizedFilter)
+            putStringSet("custom_units", unitSet)
+            putStringSet("custom_sub_categories", subCatSet)
+        }
+
+        settings.widgetDisplayConfig?.let { syncedWidget ->
+            val widgetCfg = syncedWidget.toWidgetConfig()
+            _widgetDisplayConfig.value = widgetCfg
+            com.aistudio.ecotobacco.kfzqw.widget.WidgetDisplayConfigStore.save(getApplication(), widgetCfg)
+        }
+
+        settings.githubRepo?.takeIf { it.isNotBlank() }?.let { repo ->
+            githubUpdateManager.setTargetRepository(repo)
+        }
+        settings.autoCheckUpdateEnabled?.let { autoCheck ->
+            githubUpdateManager.setAutoCheckEnabled(autoCheck)
+        }
+
+        withContext(Dispatchers.Main) {
+            notifyWidgetUpdate()
+        }
+    }
+
     fun restoreFromFirestore(onComplete: ((Boolean, String) -> Unit)? = null) {
         var uid = firebaseAuth.uid ?: syncHelper.userGoogleSub ?: syncHelper.userEmail
         if (uid.isNullOrBlank()) {
@@ -1191,28 +1253,48 @@ class TobaccoViewModel(
                     val summary = result.getOrNull()
                     summary?.backupJson?.let { json ->
                         try {
-                            val bundle = parseJsonArrayOrObject(json)
+                            val bundle = BackupSerializationHelper.fromJsonLenient(json)
+                                ?: BackupSerializationHelper.parseFlexibleBundle(json)
+
+                            val incomingDeletedProducts = (bundle.deletedProducts ?: emptyList())
+                                .map { it.trim().lowercase(Locale.ROOT) }
+                            val combinedDeletedProducts = (getDeletedProductNames() + incomingDeletedProducts).toSet()
+                            addDeletedProductNames(combinedDeletedProducts)
+                            repository.getAllProductsDirect().forEach { p ->
+                                if (combinedDeletedProducts.contains(p.name.trim().lowercase(Locale.ROOT))) {
+                                    repository.deleteProductById(p.id)
+                                }
+                            }
+
+                            val incomingDeletedTx = (bundle.deletedTransactions ?: emptyList()).toSet()
+                            val combinedDeletedTx = (getDeletedTransactionKeys() + incomingDeletedTx).toSet()
+                            addDeletedTransactionKeys(combinedDeletedTx)
+                            repository.getAllTransactionsDirect().forEach { tx ->
+                                val key = getTransactionKey(tx.date, tx.productName, tx.quantity, tx.unitPrice, tx.supplier)
+                                if (combinedDeletedTx.contains(key)) {
+                                    repository.deleteTransactionById(tx.id)
+                                }
+                            }
+
+                            val existingCategories = repository.getAllCategoriesDirect()
+                                .map { it.name.trim().lowercase(Locale.ROOT) }
+                                .toMutableSet()
+                            bundle.categories?.forEach { catName ->
+                                val trimmedCat = catName.trim()
+                                val key = trimmedCat.lowercase(Locale.ROOT)
+                                if (trimmedCat.isNotEmpty() && existingCategories.add(key)) {
+                                    repository.insertCategory(CategoryEntity(name = trimmedCat))
+                                }
+                            }
+
                             bundle.appSettings?.let { settings ->
-                                setThemeMode(settings.themeMode)
-                                setCustomColor(settings.customColor)
-                                setFontSizeScale(settings.fontSizeScale)
-                                setPaddingScale(settings.paddingScale)
-                                setButtonHeight(settings.buttonHeight)
-                                setCornerRadius(settings.cornerRadius)
-                                setCustomTextColor(settings.customTextColor)
-                                setCustomBackgroundColor(settings.customBackgroundColor)
-                                setShowMatrixBackground(settings.showMatrixBackground)
-                                val unitSet = settings.customUnits.toSet()
-                                _customUnits.value = settings.customUnits.sorted()
-                                appPrefs?.edit { putStringSet("custom_units", unitSet) }
-                                val subCatSet = settings.customSubCategories.toSet()
-                                _customSubCategories.value = settings.customSubCategories.sorted()
-                                appPrefs?.edit { putStringSet("custom_sub_categories", subCatSet) }
+                                applyRestoredAppSettings(settings)
                             }
                         } catch (e: Exception) {
                             AppLogger.w("Restore", "Failed to restore settings from json: ${e.message}")
                         }
                     }
+                    exportBackupToDevice(getApplication())
                     val msg = "Berhasil memulihkan: ${summary?.restoredProducts ?: 0} produk, ${summary?.restoredTransactions ?: 0} transaksi & pengaturan UI"
                     onComplete?.invoke(true, msg)
                 } else {
@@ -1223,8 +1305,6 @@ class TobaccoViewModel(
             }
         }
     }
-
-
 
     fun syncData(forceOverwriteRemote: Boolean = false, fileId: String? = null, onProgress: ((String) -> Unit)? = null) {
         AppLogger.d("Sync", "syncData called, forceOverwriteRemote=$forceOverwriteRemote, fileId=$fileId")
@@ -1245,77 +1325,18 @@ class TobaccoViewModel(
                 onProgress?.invoke("Menyiapkan data lokal...")
                 val localTransactionsData = repository.getAllTransactionsDirect()
                 val localProductsData = repository.getAllProductsDirect()
-                val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-                val adapter = moshi.adapter(SyncDataBundle::class.java)
 
                 if (forceOverwriteRemote) {
                     onProgress?.invoke("Mengompres data backup...")
-                    val syncBundle = SyncDataBundle(
-                        transactions = localTransactionsData.map {
-                            TransactionSyncModel(
-                                it.id,
-                                it.date,
-                                it.productName,
-                                it.quantity,
-                                it.unitPrice,
-                                it.total,
-                                it.supplier,
-                                it.unit
-                            )
-                        },
-                        products = localProductsData.map {
-                            ProductSyncModel(
-                                it.id,
-                                it.name,
-                                it.price,
-                                it.unit,
-                                it.sellingPrice,
-                                it.sellingUnit,
-                                it.contentQuantity,
-                                it.category,
-                                it.subCategory
-                            )
-                        },
-                        procurementPlans = repository.getAllProcurementPlansDirect().map { planWithItems ->
-                            ProcurementPlanSyncModel(
-                                id = planWithItems.plan.id,
-                                date = planWithItems.plan.date,
-                                supplierName = planWithItems.plan.supplierName,
-                                items = planWithItems.items.map { item ->
-                                    ProcurementItemSyncModel(
-                                        id = item.id,
-                                        productName = item.productName,
-                                        targetQuantity = item.targetQuantity,
-                                        estimatedUnitPrice = item.estimatedUnitPrice,
-                                        unit = item.unit,
-                                        isBought = item.isBought
-                                    )
-                                }
-                            )
-                        },
-                        appSettings = AppSettingsSyncModel(
-                            themeMode = _themeMode.value,
-                            customColor = _customColor.value,
-                            customUnits = _customUnits.value,
-                            fontSizeScale = _fontSizeScale.value,
-                            paddingScale = _paddingScale.value,
-                            buttonHeight = _buttonHeight.value,
-                            cornerRadius = _cornerRadius.value,
-                            customTextColor = _customTextColor.value,
-                            customBackgroundColor = _customBackgroundColor.value,
-                            showMatrixBackground = _showMatrixBackground.value
-                        ),
-                        lastUpdated = System.currentTimeMillis(),
-                        deletedTransactions = getDeletedTransactionKeys().toList()
-                    )
-                    
+                    val jsonPayload = generateBackupJson()
+
                     onProgress?.invoke("Mengirim ke Google Drive...")
-                    val success = syncHelper.uploadBackupSync(adapter.toJson(syncBundle))
+                    val success = syncHelper.uploadBackupSync(jsonPayload)
                     _syncStatus.value = if (success) SyncStatus.SYNCED else SyncStatus.ERROR
-                    
+
                     if (success) onProgress?.invoke("Sinkronisasi Berhasil! ✅")
                     else onProgress?.invoke("Gagal mengirim data ke Drive ❌")
-                    
+
                     return@launch
                 }
 
@@ -1324,22 +1345,32 @@ class TobaccoViewModel(
                 if (!remoteJson.isNullOrBlank()) {
                     onProgress?.invoke("Sinkronisasi data...")
                     AppLogger.d("Sync", "Remote backup found, length: ${remoteJson.length}")
-                    val remoteBundle = adapter.fromJson(remoteJson as String)
+                    val remoteBundle = BackupSerializationHelper.fromJsonLenient(remoteJson)
                     if (remoteBundle != null) {
                         AppLogger.i("Sync", "Restoring ${remoteBundle.transactions.size} transactions and ${remoteBundle.products.size} products from cloud.")
-                        
+
                         val combinedDeleted = getDeletedTransactionKeys().plus(remoteBundle.deletedTransactions ?: emptyList()).toSet()
                         addDeletedTransactionKeys(combinedDeleted)
-                        
+                        val combinedDeletedProds = getDeletedProductNames().plus(
+                            (remoteBundle.deletedProducts ?: emptyList()).map { it.trim().lowercase(Locale.ROOT) }
+                        ).toSet()
+                        addDeletedProductNames(combinedDeletedProds)
+
                         val activeLocal = localTransactionsData.filter { tx ->
                             val key = getTransactionKey(tx.date, tx.productName, tx.quantity, tx.unitPrice, tx.supplier)
                             if (combinedDeleted.contains(key)) { repository.deleteTransactionById(tx.id); false } else true
                         }
-                        val activeRemote = remoteBundle.transactions.filter { r -> !combinedDeleted.contains(getTransactionKey(r.date, r.productName, r.quantity, r.unitPrice, r.supplier ?: "")) }
+                        val activeRemote = remoteBundle.transactions.filter { r ->
+                            !combinedDeleted.contains(getTransactionKey(r.date, r.productName, r.quantity, r.unitPrice, r.supplier ?: "")) &&
+                                r.isDeleted != true
+                        }
+                        val activeRemoteProds = remoteBundle.products.filter { p ->
+                            !combinedDeletedProds.contains(p.name.trim().lowercase(Locale.ROOT))
+                        }
 
-                        val mergedTransactions = mergeTransactions(activeLocal, activeRemote)
-                        val mergedProducts = mergeProducts(localProductsData, remoteBundle.products)
-                        
+                        val mergedTransactions = BackupSerializationHelper.mergeTransactions(activeLocal, activeRemote)
+                        val mergedProducts = BackupSerializationHelper.mergeProducts(localProductsData, activeRemoteProds)
+
                         if (mergedTransactions.inserted.isNotEmpty()) {
                             AppLogger.d("Sync", "Inserting ${mergedTransactions.inserted.size} new transactions")
                             repository.insertTransactions(mergedTransactions.inserted)
@@ -1348,7 +1379,20 @@ class TobaccoViewModel(
                             AppLogger.d("Sync", "Inserting ${mergedProducts.inserted.size} new products")
                             repository.insertProducts(mergedProducts.inserted)
                         }
-                        
+                        mergedProducts.updated.forEach { repository.updateProduct(it) }
+
+                        val existingCats = repository.getAllCategoriesDirect()
+                            .map { it.name.trim().lowercase(Locale.ROOT) }
+                            .toMutableSet()
+                        remoteBundle.categories?.forEach { catName ->
+                            val trimmedCat = catName.trim()
+                            if (trimmedCat.isNotEmpty() && existingCats.add(trimmedCat.lowercase(Locale.ROOT))) {
+                                repository.insertCategory(CategoryEntity(name = trimmedCat))
+                            }
+                        }
+
+                        remoteBundle.appSettings?.let { applyRestoredAppSettings(it) }
+
                         _syncStatus.value = SyncStatus.SYNCED
                         onProgress?.invoke("Data berhasil diperbarui ✅")
                         AppLogger.i("Sync", "Cloud restoration complete.")
@@ -1361,10 +1405,9 @@ class TobaccoViewModel(
                     AppLogger.i("Sync", "No remote backup found.")
                     _syncStatus.value = SyncStatus.SYNCED
                     onProgress?.invoke("Cloud kosong, siap upload data baru")
-                    // If no remote, trigger an upload
                     syncData(forceOverwriteRemote = true, onProgress = onProgress)
                 }
-            } catch (e: Exception) { 
+            } catch (e: Exception) {
                 AppLogger.log("Sync", "Error: ${e.message}", AppLogger.LogType.ERROR)
                 _syncStatus.value = SyncStatus.ERROR
                 onProgress?.invoke("Error: ${e.message}")
@@ -1452,57 +1495,37 @@ class TobaccoViewModel(
         // Backup otomatis ke device setiap ada perubahan (selalu jalan meskipun tidak login)
         exportBackupToDevice(getApplication())
 
-        if (syncHelper.isConnected && syncHelper.isAutoSyncEnabled) {
+        val hasCloudSession = syncHelper.isConnected || firebaseAuth.uid != null
+        if (hasCloudSession && syncHelper.isAutoSyncEnabled) {
             autoSyncJob?.cancel()
-            autoSyncJob = viewModelScope.launch {
+            autoSyncJob = viewModelScope.launch(Dispatchers.IO) {
                 delay(60000L.milliseconds)
-                if (syncHelper.isOnline) syncData(forceOverwriteRemote = forceOverwriteRemote)
-                else _syncStatus.value = SyncStatus.OFFLINE
+                if (syncHelper.isOnline) {
+                    if (syncHelper.isConnected) {
+                        syncData(forceOverwriteRemote = forceOverwriteRemote)
+                    }
+                    val uid = firebaseAuth.uid ?: syncHelper.userGoogleSub ?: syncHelper.userEmail
+                    if (!uid.isNullOrBlank()) {
+                        try {
+                            val jsonBackup = generateBackupJson()
+                            saveToLocalCloudMirror("eco_tobacco_cloud_backup.json", jsonBackup)
+                            firestoreSync.syncAllToFirestore(
+                                userId = uid,
+                                products = products.first(),
+                                transactions = transactions.first(),
+                                plans = procurementPlans.first(),
+                                categories = categories.first(),
+                                backupJson = jsonBackup
+                            )
+                        } catch (e: Exception) {
+                            AppLogger.w("AutoSync", "Auto Firestore sync notice: ${e.message}")
+                        }
+                    }
+                } else {
+                    _syncStatus.value = SyncStatus.OFFLINE
+                }
             }
         }
-    }
-
-    class MergedResult<T>(val inserted: List<T>, val totalList: List<T>)
-
-    private fun mergeTransactions(local: List<TransactionEntity>, remote: List<TransactionSyncModel>): MergedResult<TransactionEntity> {
-        val localKeys = local.associateBy { getTransactionKey(it.date, it.productName, it.quantity, it.unitPrice, it.supplier) }
-        val newInsertions = remote.filter { !localKeys.containsKey(getTransactionKey(
-            it.date,
-            it.productName,
-            it.quantity,
-            it.unitPrice,
-            it.supplier ?: "")) }
-            .map {
-                TransactionEntity(
-                    date = it.date,
-                    productName = it.productName,
-                    quantity = it.quantity,
-                    unitPrice = it.unitPrice,
-                    total = it.total,
-                    supplier = it.supplier ?: "",
-                    unit = it.unit ?: "kg",
-                    isDeleted = it.isDeleted == true
-                )
-            }
-        return MergedResult(newInsertions, local + newInsertions)
-    }
-
-    private fun mergeProducts(local: List<ProductEntity>, remote: List<ProductSyncModel>): MergedResult<ProductEntity> {
-        val localKeys = local.associateBy { it.name.trim().lowercase() }
-        val newInsertions = remote.filter { !localKeys.containsKey(it.name.trim().lowercase()) }
-            .map { 
-                ProductEntity(
-                    name = it.name, 
-                    price = it.price, 
-                    unit = it.unit ?: "kg",
-                    sellingPrice = it.sellingPrice ?: 0.0,
-                    sellingUnit = it.sellingUnit ?: "pcs",
-                    contentQuantity = it.contentQuantity ?: 1.0,
-                    category = it.category ?: "",
-                    subCategory = it.subCategory ?: "Umum"
-                ) 
-            }
-        return MergedResult(newInsertions, local + newInsertions)
     }
 
     private suspend fun syncProductFromTransaction(name: String, price: Double, unit: String) {
@@ -1553,7 +1576,18 @@ class TobaccoViewModel(
     }
     fun updateProduct(id: Long, name: String, price: Double, unit: String = "kg", sellingPrice: Double = 0.0, sellingUnit: String = "pcs", contentQuantity: Double = 1.0, category: String = "", subCategory: String = "Umum") = viewModelScope.launch { 
         removeDeletedProductNames(listOf(name))
-        val product = ProductEntity(id = id, name = name, price = price, unit = unit, sellingPrice = sellingPrice, sellingUnit = sellingUnit, contentQuantity = contentQuantity, category = category, subCategory = subCategory)
+        val existing = repository.getProductById(id)
+        val product = (existing ?: ProductEntity(id = id)).copy(
+            name = name,
+            price = price,
+            unit = unit,
+            sellingPrice = sellingPrice,
+            sellingUnit = sellingUnit,
+            contentQuantity = contentQuantity,
+            category = category,
+            subCategory = subCategory,
+            updatedAt = System.currentTimeMillis()
+        )
         repository.updateProduct(product)
         firebaseAuth.uid?.let { uid ->
             firestoreSync.persistProduct(uid, product)
@@ -1573,7 +1607,7 @@ class TobaccoViewModel(
     }
     fun addTransaction(date: Long, productName: String, quantity: Double, unitPrice: Double, supplier: String = "", unit: String = "kg") = viewModelScope.launch(Dispatchers.IO) {
         val cleanUnit = unit.trim().ifBlank { "kg" }
-        addCustomUnit(cleanUnit)
+        addCustomUnitInternal(cleanUnit)
         syncProductFromTransaction(productName, unitPrice, cleanUnit)
         val tx = TransactionEntity(
             date = date,
@@ -1592,7 +1626,7 @@ class TobaccoViewModel(
     }
     fun updateTransaction(id: Long, date: Long, productName: String, quantity: Double, unitPrice: Double, supplier: String = "", unit: String = "kg") = viewModelScope.launch(Dispatchers.IO) {
         val cleanUnit = unit.trim().ifBlank { "kg" }
-        addCustomUnit(cleanUnit)
+        addCustomUnitInternal(cleanUnit)
         val existingTx = repository.getTransactionById(id)
         val updatedTx = (existingTx ?: TransactionEntity(id = id)).copy(
             date = date,
@@ -1685,7 +1719,7 @@ class TobaccoViewModel(
 
         // Sync each scanned item to product database & saved units
         resolvedItems.forEach { item ->
-            addCustomUnit(item.unit)
+            addCustomUnitInternal(item.unit)
             val uPrice = if (item.unitPrice > 0) item.unitPrice else (item.totalPrice / item.quantity)
             syncProductFromTransaction(item.name, uPrice, item.unit)
         }
@@ -1816,112 +1850,45 @@ class TobaccoViewModel(
     }
 
     private suspend fun generateBackupJson(): String {
-        val localTransactionsData = repository.getAllTransactionsDirect().filter { !it.isDeleted }
+        val localTransactionsData = repository.getAllTransactionsDirect()
         val localProductsData = repository.getAllProductsDirect()
         val localProcurementData = repository.getAllProcurementPlansDirect()
-        val localCategoriesData = repository.getAllCategoriesDirect().map { it.name }
-        
-        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-        val adapter = moshi.adapter(SyncDataBundle::class.java)
-        
-        val syncBundle = SyncDataBundle(
-            transactions = localTransactionsData.map {
-                TransactionSyncModel(
-                    it.id,
-                    it.date,
-                    it.productName,
-                    it.quantity,
-                    it.unitPrice,
-                    it.total,
-                    it.supplier,
-                    it.unit,
-                    isDeleted = false
-                )
-            },
-            products = localProductsData.map {
-                ProductSyncModel(
-                    it.id,
-                    it.name,
-                    it.price,
-                    it.unit,
-                    it.sellingPrice,
-                    it.sellingUnit,
-                    it.contentQuantity,
-                    it.category,
-                    it.subCategory
-                )
-            },
-            procurementPlans = localProcurementData.map { planWithItems ->
-                ProcurementPlanSyncModel(
-                    id = planWithItems.plan.id,
-                    date = planWithItems.plan.date,
-                    supplierName = planWithItems.plan.supplierName,
-                    items = planWithItems.items.map { item ->
-                        ProcurementItemSyncModel(
-                            id = item.id,
-                            productName = item.productName,
-                            targetQuantity = item.targetQuantity,
-                            estimatedUnitPrice = item.estimatedUnitPrice,
-                            unit = item.unit,
-                            isBought = item.isBought
-                        )
-                    }
-                )
-            },
-            appSettings = AppSettingsSyncModel(
-                themeMode = _themeMode.value,
-                customColor = _customColor.value,
-                customUnits = _customUnits.value,
-                customSubCategories = _customSubCategories.value,
-                fontSizeScale = _fontSizeScale.value,
-                paddingScale = _paddingScale.value,
-                buttonHeight = _buttonHeight.value,
-                cornerRadius = _cornerRadius.value,
-                customTextColor = _customTextColor.value,
-                customBackgroundColor = _customBackgroundColor.value,
-                showMatrixBackground = _showMatrixBackground.value
-            ),
+        val localCategoriesData = repository.getAllCategoriesDirect()
+
+        val appSettings = com.aistudio.ecotobacco.kfzqw.data.remote.AppSettingsSyncModel(
+            themeMode = _themeMode.value,
+            customColor = _customColor.value,
+            customUnits = _customUnits.value,
+            customSubCategories = _customSubCategories.value,
+            fontSizeScale = _fontSizeScale.value,
+            paddingScale = _paddingScale.value,
+            buttonHeight = _buttonHeight.value,
+            cornerRadius = _cornerRadius.value,
+            customTextColor = _customTextColor.value,
+            customBackgroundColor = _customBackgroundColor.value,
+            showMatrixBackground = _showMatrixBackground.value,
+            defaultReportFilter = _defaultReportFilter.value,
+            widgetDisplayConfig = _widgetDisplayConfig.value.toSyncModel(),
+            githubRepo = githubUpdateManager.getTargetRepository(),
+            autoCheckUpdateEnabled = githubUpdateManager.isAutoCheckEnabled()
+        )
+
+        val syncBundle = BackupSerializationHelper.buildSyncDataBundle(
+            transactions = localTransactionsData,
+            products = localProductsData,
+            procurementPlans = localProcurementData,
             categories = localCategoriesData,
-            lastUpdated = System.currentTimeMillis(),
+            appSettings = appSettings,
             deletedTransactions = getDeletedTransactionKeys().toList(),
             deletedProducts = getDeletedProductNames().toList()
         )
-        
-        return adapter.toJson(syncBundle)
-    }
-
-    private fun writeJsonToAllBackupLocations(context: Context, jsonData: String) {
-        val fileName = "eco_tobacco_sync_data.json"
-
-        // 1. Internal sandbox (always available)
-        try {
-            val internalBackupDir = File(context.filesDir, "backups")
-            if (!internalBackupDir.exists()) internalBackupDir.mkdirs()
-            File(internalBackupDir, fileName).writeText(jsonData)
-        } catch (e: Exception) {
-            AppLogger.e("Backup", "Internal backup write failed", e)
-        }
-
-        // 2. App-specific external storage
-        try {
-            val appFilesDir = context.getExternalFilesDir("backups")
-            if (appFilesDir != null) {
-                if (!appFilesDir.exists()) appFilesDir.mkdirs()
-                File(appFilesDir, fileName).writeText(jsonData)
-            }
-        } catch (e: Exception) {
-            AppLogger.w("Backup", "External files write notice: ${e.message}")
-        }
+        return BackupSerializationHelper.toJson(syncBundle)
     }
 
     fun exportBackupToDevice(context: Context) = viewModelScope.launch(Dispatchers.IO) {
         try {
             val jsonData = generateBackupJson()
-            writeJsonToAllBackupLocations(context, jsonData)
-            
-            context.getSharedPreferences("tobacco_sync_prefs", Context.MODE_PRIVATE)
-                .edit { putLong("last_auto_backup_time", System.currentTimeMillis()) }
-
+            BackupSerializationHelper.writeJsonToAllBackupLocations(context, jsonData)
             loadAutoBackupInfo(context)
         } catch (e: Exception) {
             AppLogger.e("Backup", "Gagal auto-backup ke storage", e)
@@ -1931,11 +1898,7 @@ class TobaccoViewModel(
     fun performManualAutoBackup(context: Context, onResult: ((Boolean, String) -> Unit)? = null) = viewModelScope.launch(Dispatchers.IO) {
         try {
             val jsonData = generateBackupJson()
-            writeJsonToAllBackupLocations(context, jsonData)
-
-            context.getSharedPreferences("tobacco_sync_prefs", Context.MODE_PRIVATE)
-                .edit { putLong("last_auto_backup_time", System.currentTimeMillis()) }
-
+            BackupSerializationHelper.writeJsonToAllBackupLocations(context, jsonData)
             loadAutoBackupInfo(context)
             withContext(Dispatchers.Main) {
                 onResult?.invoke(true, "Cadangan otomatis berhasil diperbarui!")
@@ -1946,48 +1909,6 @@ class TobaccoViewModel(
                 onResult?.invoke(false, "Gagal mencadangkan: ${e.localizedMessage}")
             }
         }
-    }
-
-    private fun extractBalancedJson(input: String): String {
-        val trimmed = input.trim()
-        val startObj = trimmed.indexOf('{')
-        val startArr = trimmed.indexOf('[')
-        if (startObj == -1 && startArr == -1) return trimmed
-
-        val isArray = startArr != -1 && (startObj == -1 || startArr < startObj)
-        val startChar = if (isArray) '[' else '{'
-        val endChar = if (isArray) ']' else '}'
-        val start = if (isArray) startArr else startObj
-
-        var depth = 0
-        var inString = false
-        var escape = false
-        for (i in start until trimmed.length) {
-            val c = trimmed[i]
-            if (escape) {
-                escape = false
-                continue
-            }
-            if (c == '\\') {
-                escape = true
-                continue
-            }
-            if (c == '"') {
-                inString = !inString
-                continue
-            }
-            if (!inString) {
-                if (c == startChar) {
-                    depth++
-                } else if (c == endChar) {
-                    depth--
-                    if (depth == 0) {
-                        return trimmed.substring(start, i + 1)
-                    }
-                }
-            }
-        }
-        return trimmed
     }
 
     fun writeBackupToUri(context: Context, uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
@@ -2013,333 +1934,32 @@ class TobaccoViewModel(
         }
     }
 
-    private fun parseFlexibleDouble(value: Any?, default: Double = 0.0): Double {
-        if (value == null) return default
-        if (value is Number) return value.toDouble()
-        val str = value.toString().trim()
-        if (str.isEmpty()) return default
-        val cleaned = str.replace("Rp", "", ignoreCase = true)
-            .replace("IDR", "", ignoreCase = true)
-            .replace(" ", "")
-            .replace("'", "")
-        return try {
-            if (cleaned.contains(",") && cleaned.contains(".")) {
-                if (cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".")) {
-                    cleaned.replace(".", "").replace(",", ".").toDouble()
-                } else {
-                    cleaned.replace(",", "").toDouble()
-                }
-            } else if (cleaned.contains(",")) {
-                val parts = cleaned.split(",")
-                if (parts.size == 2 && parts[1].length <= 2) {
-                    cleaned.replace(",", ".").toDouble()
-                } else {
-                    cleaned.replace(",", "").toDouble()
-                }
-            } else if (cleaned.count { it == '.' } > 1) {
-                cleaned.replace(".", "").toDouble()
-            } else {
-                cleaned.toDouble()
-            }
-        } catch (_: Exception) {
-            default
-        }
-    }
-
-    private fun parseFlexibleLong(value: Any?, default: Long = System.currentTimeMillis()): Long {
-        if (value == null) return default
-        if (value is Number) {
-            val num = value.toLong()
-            return if (num < 10000000000L && num > 0) num * 1000L else num
-        }
-        val str = value.toString().trim()
-        if (str.isEmpty()) return default
-        val asLong = str.toLongOrNull()
-        if (asLong != null) {
-            return if (asLong < 10000000000L && asLong > 0) asLong * 1000L else asLong
-        }
-        val formats = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd HH:mm:ss",
-            "yyyy-MM-dd",
-            "dd-MM-yyyy HH:mm:ss",
-            "dd-MM-yyyy",
-            "dd/MM/yyyy HH:mm:ss",
-            "dd/MM/yyyy",
-            "yyyy/MM/dd"
-        )
-        for (fmt in formats) {
-            try {
-                val sdf = java.text.SimpleDateFormat(fmt, Locale.US)
-                val d = sdf.parse(str)
-                if (d != null) return d.time
-            } catch (_: Exception) {}
-        }
-        return default
-    }
-
-    private fun parseJsonArrayOrObject(jsonData: String): SyncDataBundle {
-        val trimmed = jsonData.trim().removePrefix("\uFEFF").trim()
-        val txList = mutableListOf<TransactionSyncModel>()
-        val prodList = mutableListOf<ProductSyncModel>()
-        val planList = mutableListOf<ProcurementPlanSyncModel>()
-        var appSettings: AppSettingsSyncModel? = null
-        val deletedKeys = mutableListOf<String>()
-
-        fun parseTransactionObj(obj: org.json.JSONObject, index: Int): TransactionSyncModel? {
-            val pName = obj.optString("productName").ifEmpty {
-                obj.optString("product_name").ifEmpty {
-                    obj.optString("nama").ifEmpty {
-                        obj.optString("nama_produk").ifEmpty {
-                            obj.optString("nama_barang").ifEmpty {
-                                obj.optString("barang").ifEmpty {
-                                    obj.optString("name")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (pName.isBlank()) return null
-            val qty = parseFlexibleDouble(obj.opt("quantity") ?: obj.opt("qty") ?: obj.opt("jumlah") ?: obj.opt("banyak"), 1.0)
-            val price = parseFlexibleDouble(obj.opt("unitPrice") ?: obj.opt("unit_price") ?: obj.opt("price") ?: obj.opt("harga") ?: obj.opt("harga_beli") ?: obj.opt("harga_satuan"), 0.0)
-            val totalRaw = parseFlexibleDouble(obj.opt("total") ?: obj.opt("total_price") ?: obj.opt("subtotal") ?: obj.opt("jumlah_harga"), qty * price)
-            val total = if (totalRaw > 0) totalRaw else qty * price
-            val supplier = obj.optString("supplier").ifEmpty {
-                obj.optString("pemasok").ifEmpty {
-                    obj.optString("supplierName").ifEmpty {
-                        obj.optString("supplier_name").ifEmpty {
-                            obj.optString("penjual")
-                        }
-                    }
-                }
-            }
-            val unit = obj.optString("unit").ifEmpty {
-                obj.optString("satuan").ifEmpty { "kg" }
-            }
-            val date = parseFlexibleLong(obj.opt("date") ?: obj.opt("tanggal") ?: obj.opt("waktu") ?: obj.opt("timestamp") ?: obj.opt("createdAt"))
-            val isDeleted = obj.optBoolean("isDeleted", false) || obj.optBoolean("is_deleted", false) || obj.optBoolean("deleted", false)
-
-            return TransactionSyncModel(
-                id = obj.optLong("id", (index + 1).toLong()),
-                date = date,
-                productName = pName.trim(),
-                quantity = qty,
-                unitPrice = price,
-                total = total,
-                supplier = supplier.trim(),
-                unit = unit.trim(),
-                isDeleted = isDeleted
-            )
-        }
-
-        fun parseProductObj(obj: org.json.JSONObject, index: Int): ProductSyncModel? {
-            val name = obj.optString("name").ifEmpty {
-                obj.optString("productName").ifEmpty {
-                    obj.optString("nama").ifEmpty {
-                        obj.optString("nama_produk").ifEmpty {
-                            obj.optString("nama_barang").ifEmpty {
-                                obj.optString("barang")
-                            }
-                        }
-                    }
-                }
-            }
-            if (name.isBlank()) return null
-            val price = parseFlexibleDouble(obj.opt("price") ?: obj.opt("unitPrice") ?: obj.opt("harga") ?: obj.opt("harga_beli"), 0.0)
-            val unit = obj.optString("unit").ifEmpty { obj.optString("satuan").ifEmpty { "kg" } }
-            val sellingPrice = parseFlexibleDouble(obj.opt("sellingPrice") ?: obj.opt("selling_price") ?: obj.opt("harga_jual") ?: obj.opt("jual"), 0.0)
-            val sellingUnit = obj.optString("sellingUnit").ifEmpty { obj.optString("selling_unit").ifEmpty { obj.optString("satuan_jual").ifEmpty { "pcs" } } }
-            val contentQty = parseFlexibleDouble(obj.opt("contentQuantity") ?: obj.opt("content_quantity") ?: obj.opt("isi") ?: obj.opt("konversi"), 1.0)
-
-            val category = obj.optString("category").ifEmpty { obj.optString("kategori").ifEmpty { "" } }
-            val subCategory = obj.optString("subCategory").ifEmpty { obj.optString("sub_category").ifEmpty { obj.optString("subkategori").ifEmpty { "Umum" } } }
-
-            return ProductSyncModel(
-                id = obj.optLong("id", (index + 1).toLong()),
-                name = name.trim(),
-                price = price,
-                unit = unit.trim(),
-                sellingPrice = sellingPrice,
-                sellingUnit = sellingUnit.trim(),
-                contentQuantity = contentQty,
-                category = category.trim(),
-                subCategory = subCategory.trim().ifBlank { "Umum" }
-            )
-        }
-
-        fun parsePlanObj(planObj: org.json.JSONObject, index: Int): ProcurementPlanSyncModel? {
-            val sName = planObj.optString("supplierName").ifEmpty {
-                planObj.optString("supplier_name").ifEmpty {
-                    planObj.optString("supplier").ifEmpty {
-                        planObj.optString("pemasok")
-                    }
-                }
-            }
-            val date = parseFlexibleLong(planObj.opt("date") ?: planObj.opt("tanggal") ?: planObj.opt("waktu") ?: planObj.opt("timestamp"))
-            val itemsArr = planObj.optJSONArray("items") ?: planObj.optJSONArray("daftar_barang") ?: planObj.optJSONArray("barang") ?: planObj.optJSONArray("products")
-            val itemsList = mutableListOf<ProcurementItemSyncModel>()
-            if (itemsArr != null) {
-                for (j in 0 until itemsArr.length()) {
-                    val itemObj = itemsArr.optJSONObject(j) ?: continue
-                    val itemName = itemObj.optString("productName").ifEmpty {
-                        itemObj.optString("nama").ifEmpty {
-                            itemObj.optString("barang").ifEmpty {
-                                itemObj.optString("name")
-                            }
-                        }
-                    }
-                    if (itemName.isNotBlank()) {
-                        itemsList.add(
-                            ProcurementItemSyncModel(
-                                id = itemObj.optLong("id", (j + 1).toLong()),
-                                productName = itemName.trim(),
-                                targetQuantity = parseFlexibleDouble(itemObj.opt("targetQuantity") ?: itemObj.opt("quantity") ?: itemObj.opt("jumlah"), 1.0),
-                                estimatedUnitPrice = parseFlexibleDouble(itemObj.opt("estimatedUnitPrice") ?: itemObj.opt("unitPrice") ?: itemObj.opt("price") ?: itemObj.opt("harga"), 0.0),
-                                unit = itemObj.optString("unit").ifEmpty { itemObj.optString("satuan").ifEmpty { "kg" } },
-                                isBought = itemObj.optBoolean("isBought", false) || itemObj.optBoolean("dibeli", false)
-                            )
-                        )
-                    }
-                }
-            }
-            return ProcurementPlanSyncModel(
-                id = planObj.optLong("id", (index + 1).toLong()),
-                date = date,
-                supplierName = sName.trim(),
-                items = itemsList
-            )
-        }
-
-        if (trimmed.startsWith("[")) {
-            val arr = org.json.JSONArray(trimmed)
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val tx = parseTransactionObj(obj, i)
-                if (tx != null) {
-                    txList.add(tx)
-                } else {
-                    val prod = parseProductObj(obj, i)
-                    if (prod != null) prodList.add(prod)
-                }
-            }
-        } else {
-            val root = org.json.JSONObject(trimmed)
-
-            val txArr = root.optJSONArray("transactions")
-                ?: root.optJSONArray("transaksi")
-                ?: root.optJSONArray("kulakan")
-                ?: root.optJSONArray("data")
-                ?: root.optJSONArray("items")
-                ?: root.optJSONArray("records")
-            if (txArr != null) {
-                for (i in 0 until txArr.length()) {
-                    val obj = txArr.optJSONObject(i) ?: continue
-                    val tx = parseTransactionObj(obj, i)
-                    if (tx != null) txList.add(tx)
-                }
-            }
-
-            val prodArr = root.optJSONArray("products")
-                ?: root.optJSONArray("produk")
-                ?: root.optJSONArray("barang")
-                ?: root.optJSONArray("master_produk")
-                ?: root.optJSONArray("master_barang")
-            if (prodArr != null) {
-                for (i in 0 until prodArr.length()) {
-                    val obj = prodArr.optJSONObject(i) ?: continue
-                    val prod = parseProductObj(obj, i)
-                    if (prod != null) prodList.add(prod)
-                }
-            }
-
-            val planArr = root.optJSONArray("procurementPlans")
-                ?: root.optJSONArray("rencana")
-                ?: root.optJSONArray("rencanaKulakan")
-                ?: root.optJSONArray("plans")
-                ?: root.optJSONArray("procurements")
-            if (planArr != null) {
-                for (i in 0 until planArr.length()) {
-                    val planObj = planArr.optJSONObject(i) ?: continue
-                    val plan = parsePlanObj(planObj, i)
-                    if (plan != null) planList.add(plan)
-                }
-            }
-
-            val settingsObj = root.optJSONObject("appSettings") ?: root.optJSONObject("settings") ?: root.optJSONObject("pengaturan")
-            if (settingsObj != null) {
-                val unitsList = mutableListOf<String>()
-                val unitsArr = settingsObj.optJSONArray("customUnits") ?: settingsObj.optJSONArray("satuan")
-                if (unitsArr != null) {
-                    for (k in 0 until unitsArr.length()) {
-                        unitsList.add(unitsArr.optString(k))
-                    }
-                }
-                val subCatList = mutableListOf<String>()
-                val subCatArr = settingsObj.optJSONArray("customSubCategories") ?: settingsObj.optJSONArray("sub_categories") ?: settingsObj.optJSONArray("subkategori")
-                if (subCatArr != null) {
-                    for (k in 0 until subCatArr.length()) {
-                        subCatList.add(subCatArr.optString(k))
-                    }
-                }
-                appSettings = AppSettingsSyncModel(
-                    themeMode = settingsObj.optString("themeMode", "SYSTEM"),
-                    customColor = settingsObj.optInt("customColor", 0xFF10B981.toInt()),
-                    customUnits = if (unitsList.isNotEmpty()) unitsList else listOf("kg", "ons", "pcs"),
-                    customSubCategories = if (subCatList.isNotEmpty()) subCatList else listOf("Tembakau", "Alat", "Papir", "Kemasan", "Umum"),
-                    fontSizeScale = parseFlexibleDouble(settingsObj.opt("fontSizeScale"), 1.0).toFloat(),
-                    paddingScale = parseFlexibleDouble(settingsObj.opt("paddingScale"), 1.0).toFloat(),
-                    buttonHeight = settingsObj.optInt("buttonHeight", 56),
-                    cornerRadius = settingsObj.optInt("cornerRadius", 16),
-                    customTextColor = settingsObj.optInt("customTextColor", 0),
-                    customBackgroundColor = settingsObj.optInt("customBackgroundColor", 0),
-                    showMatrixBackground = settingsObj.optBoolean("showMatrixBackground", true)
-                )
-            }
-
-            val delArr = root.optJSONArray("deletedTransactions") ?: root.optJSONArray("deleted") ?: root.optJSONArray("hapus")
-            if (delArr != null) {
-                for (k in 0 until delArr.length()) {
-                    deletedKeys.add(delArr.optString(k))
-                }
-            }
-        }
-
-        return SyncDataBundle(
-            transactions = txList,
-            products = prodList,
-            lastUpdated = System.currentTimeMillis(),
-            deletedTransactions = deletedKeys,
-            procurementPlans = planList,
-            appSettings = appSettings
-        )
-    }
-
     data class RestoreResult(val success: Boolean, val message: String)
+
+    private fun SyncDataBundle.hasNoEntityRecords(): Boolean {
+        return transactions.isEmpty() &&
+            products.isEmpty() &&
+            procurementPlans.isNullOrEmpty() &&
+            categories.isNullOrEmpty() &&
+            appSettings == null
+    }
 
     private suspend fun processRestoreDataInternal(context: Context, rawData: String): RestoreResult {
         val cleaned = rawData.trim().removePrefix("\uFEFF").trim()
         var remoteBundle: SyncDataBundle? = null
 
-        // 1. Try Moshi
+        // 1. Try lenient Moshi
         try {
-            val jsonData = extractBalancedJson(cleaned)
-            val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
-            val adapter = moshi.adapter(SyncDataBundle::class.java)
-            val buffer = okio.Buffer().writeUtf8(jsonData)
-            val reader = com.squareup.moshi.JsonReader.of(buffer).apply { isLenient = true }
-            remoteBundle = adapter.fromJson(reader)
+            remoteBundle = BackupSerializationHelper.fromJsonLenient(cleaned)
         } catch (e: Exception) {
             AppLogger.w("Restore", "Moshi parsing failed: ${e.message}, attempting flexible parser")
         }
 
-        // 2. Try JSON parser
-        if (remoteBundle == null || (remoteBundle.transactions.isEmpty() && remoteBundle.products.isEmpty() && (remoteBundle.procurementPlans == null || remoteBundle.procurementPlans!!.isEmpty()))) {
+        // 2. Try flexible JSON parser if Moshi returned null or empty
+        if (remoteBundle == null || remoteBundle.hasNoEntityRecords()) {
             try {
-                val parsed = parseJsonArrayOrObject(cleaned)
-                if (parsed.transactions.isNotEmpty() || parsed.products.isNotEmpty() || !parsed.procurementPlans.isNullOrEmpty()) {
+                val parsed = BackupSerializationHelper.parseFlexibleBundle(cleaned)
+                if (!parsed.hasNoEntityRecords()) {
                     remoteBundle = parsed
                 }
             } catch (e: Exception) {
@@ -2348,7 +1968,7 @@ class TobaccoViewModel(
         }
 
         // 3. Fallback CSV Parser if not JSON
-        if (remoteBundle == null || (remoteBundle.transactions.isEmpty() && remoteBundle.products.isEmpty() && (remoteBundle.procurementPlans == null || remoteBundle.procurementPlans!!.isEmpty()))) {
+        if (remoteBundle == null || remoteBundle.hasNoEntityRecords()) {
             try {
                 val lines = cleaned.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 if (lines.isNotEmpty()) {
@@ -2367,12 +1987,12 @@ class TobaccoViewModel(
                         val row = lines[i].split(delimiter).map { it.trim().removeSurrounding("\"") }
                         if (pIdx >= 0 && pIdx < row.size && row[pIdx].isNotBlank()) {
                             val pName = row[pIdx]
-                            val qty = if (qIdx >= 0 && qIdx < row.size) parseFlexibleDouble(row[qIdx], 1.0) else 1.0
-                            val price = if (prIdx >= 0 && prIdx < row.size) parseFlexibleDouble(row[prIdx], 0.0) else 0.0
-                            val total = if (tIdx >= 0 && tIdx < row.size) parseFlexibleDouble(row[tIdx], qty * price) else qty * price
+                            val qty = if (qIdx >= 0 && qIdx < row.size) BackupSerializationHelper.parseFlexibleDouble(row[qIdx], 1.0) else 1.0
+                            val price = if (prIdx >= 0 && prIdx < row.size) BackupSerializationHelper.parseFlexibleDouble(row[prIdx], 0.0) else 0.0
+                            val total = if (tIdx >= 0 && tIdx < row.size) BackupSerializationHelper.parseFlexibleDouble(row[tIdx], qty * price) else qty * price
                             val supplier = if (sIdx >= 0 && sIdx < row.size) row[sIdx] else ""
                             val unit = if (uIdx >= 0 && uIdx < row.size) row[uIdx] else "kg"
-                            val date = if (dIdx >= 0 && dIdx < row.size) parseFlexibleLong(row[dIdx]) else System.currentTimeMillis()
+                            val date = if (dIdx >= 0 && dIdx < row.size) BackupSerializationHelper.parseFlexibleLong(row[dIdx]) else System.currentTimeMillis()
 
                             txFromCsv.add(
                                 TransactionSyncModel(
@@ -2384,7 +2004,8 @@ class TobaccoViewModel(
                                     total = total,
                                     supplier = supplier,
                                     unit = unit,
-                                    isDeleted = false
+                                    isDeleted = false,
+                                    timestamp = date
                                 )
                             )
                         }
@@ -2402,42 +2023,41 @@ class TobaccoViewModel(
             }
         }
 
-        if (remoteBundle == null || (remoteBundle.transactions.isEmpty() && remoteBundle.products.isEmpty() && (remoteBundle.procurementPlans == null || remoteBundle.procurementPlans!!.isEmpty()) && remoteBundle.appSettings == null)) {
+        if (remoteBundle == null || remoteBundle.hasNoEntityRecords()) {
             return RestoreResult(false, "Format file tidak dikenali atau tidak berisi data yang sesuai.")
         }
 
         val localTransactionsData = repository.getAllTransactionsDirect()
         val localProductsData = repository.getAllProductsDirect()
 
-        // 1. Process deleted products: combine tombstones and purge any deleted products from local DB
-        val incomingDeletedProducts = (remoteBundle.deletedProducts ?: emptyList()).map { it.trim().lowercase() }
+        // 1. Process deleted products: combine tombstones and purge deleted products from local DB
+        val incomingDeletedProducts = (remoteBundle.deletedProducts ?: emptyList()).map { it.trim().lowercase(Locale.ROOT) }
         val combinedDeletedProducts = (getDeletedProductNames() + incomingDeletedProducts).toSet()
         addDeletedProductNames(combinedDeletedProducts)
 
         localProductsData.forEach { p ->
-            if (combinedDeletedProducts.contains(p.name.trim().lowercase())) {
+            if (combinedDeletedProducts.contains(p.name.trim().lowercase(Locale.ROOT))) {
                 repository.deleteProductById(p.id)
             }
         }
 
-        // 2. Process deleted transactions: combine tombstones and purge any deleted transactions from local DB
+        // 2. Process deleted transactions: combine tombstones and purge deleted transactions from local DB
         val incomingDeletedTx = (remoteBundle.deletedTransactions ?: emptyList()).toSet()
         val combinedDeletedTx = getDeletedTransactionKeys().plus(incomingDeletedTx).toSet()
         addDeletedTransactionKeys(combinedDeletedTx)
 
         localTransactionsData.forEach { tx ->
-            val key = getTransactionKey(tx.date, tx.productName, tx.quantity, tx.unitPrice, tx.supplier ?: "")
+            val key = getTransactionKey(tx.date, tx.productName, tx.quantity, tx.unitPrice, tx.supplier)
             if (combinedDeletedTx.contains(key)) {
                 repository.deleteTransactionById(tx.id)
             }
         }
 
-        // 3. Filter incoming products: only ones that have NOT been deleted
+        // 3. Filter incoming products: only ones not tombstoned as deleted
         val activeIncomingProducts = remoteBundle.products.filter { p ->
-            !combinedDeletedProducts.contains(p.name.trim().lowercase())
+            !combinedDeletedProducts.contains(p.name.trim().lowercase(Locale.ROOT))
         }
-        // If restoring a backup with explicit products, un-tombstone them
-        removeDeletedProductNames(activeIncomingProducts.map { it.name.trim().lowercase() })
+        removeDeletedProductNames(activeIncomingProducts.map { it.name.trim().lowercase(Locale.ROOT) })
 
         // 4. Filter incoming transactions: only active ones
         val activeIncomingTx = remoteBundle.transactions.filter { tx ->
@@ -2445,12 +2065,12 @@ class TobaccoViewModel(
             !combinedDeletedTx.contains(key) && tx.isDeleted != true
         }
 
-        // 5. Merge active products & active transactions
+        // 5. Merge active products & active transactions (with full field updates)
         val currentLocalProducts = repository.getAllProductsDirect()
         val currentLocalTx = repository.getAllTransactionsDirect().filter { !it.isDeleted }
 
-        val mergedTransactions = mergeTransactions(currentLocalTx, activeIncomingTx)
-        val mergedProducts = mergeProducts(currentLocalProducts, activeIncomingProducts)
+        val mergedTransactions = BackupSerializationHelper.mergeTransactions(currentLocalTx, activeIncomingTx)
+        val mergedProducts = BackupSerializationHelper.mergeProducts(currentLocalProducts, activeIncomingProducts)
 
         if (mergedTransactions.inserted.isNotEmpty()) {
             repository.insertTransactions(mergedTransactions.inserted)
@@ -2458,68 +2078,92 @@ class TobaccoViewModel(
         if (mergedProducts.inserted.isNotEmpty()) {
             repository.insertProducts(mergedProducts.inserted)
         }
+        mergedProducts.updated.forEach { repository.updateProduct(it) }
 
-        // Restore Categories
+        // Restore Categories (case-insensitive deduplication)
+        val existingCategoryNames = repository.getAllCategoriesDirect()
+            .map { it.name.trim().lowercase(Locale.ROOT) }
+            .toMutableSet()
+        var restoredCategoriesCount = 0
         remoteBundle.categories?.forEach { catName ->
-            if (catName.isNotBlank()) {
-                repository.insertCategory(CategoryEntity(name = catName))
+            val trimmedCat = catName.trim()
+            val key = trimmedCat.lowercase(Locale.ROOT)
+            if (trimmedCat.isNotEmpty() && existingCategoryNames.add(key)) {
+                repository.insertCategory(CategoryEntity(name = trimmedCat))
+                restoredCategoriesCount++
             }
         }
 
-        // Restore Procurement Plans
-        val existingPlans = repository.getAllProcurementPlansDirect()
+        // Restore & Merge Procurement Plans (including title, status, notes, createdAt & item fields)
+        val existingPlans = repository.getAllProcurementPlansDirect().toMutableList()
         var restoredPlansCount = 0
         remoteBundle.procurementPlans?.forEach { planSync ->
-            val isDuplicate = existingPlans.any { it.plan.date == planSync.date && it.plan.supplierName.equals(planSync.supplierName, ignoreCase = true) }
-            if (!isDuplicate) {
+            val incomingItems = planSync.items.map { itemSync ->
+                ProcurementItemEntity(
+                    id = 0L,
+                    planId = 0L,
+                    productName = itemSync.productName,
+                    targetQuantity = itemSync.targetQuantity,
+                    estimatedUnitPrice = itemSync.estimatedUnitPrice,
+                    quantity = itemSync.quantity,
+                    estimatedPrice = itemSync.estimatedPrice,
+                    unit = itemSync.unit,
+                    isBought = itemSync.isBought
+                )
+            }
+            val existingMatch = existingPlans.firstOrNull {
+                it.plan.date == planSync.date && it.plan.supplierName.equals(planSync.supplierName, ignoreCase = true)
+            }
+            if (existingMatch == null) {
                 val planEntity = ProcurementPlanEntity(
                     date = planSync.date,
-                    supplierName = planSync.supplierName
+                    supplierName = planSync.supplierName,
+                    title = planSync.title,
+                    status = planSync.status.ifBlank { "Pending" },
+                    notes = planSync.notes,
+                    createdAt = planSync.createdAt
                 )
-                val items = planSync.items.map { itemSync ->
-                    ProcurementItemEntity(
-                        planId = 0,
-                        productName = itemSync.productName,
-                        targetQuantity = itemSync.targetQuantity,
-                        estimatedUnitPrice = itemSync.estimatedUnitPrice,
-                        unit = itemSync.unit,
-                        isBought = itemSync.isBought
-                    )
-                }
-                repository.insertProcurementPlanWithItems(planEntity, items)
+                val insertedId = repository.insertProcurementPlanWithItems(planEntity, incomingItems)
+                existingPlans.add(ProcurementPlanWithItems(planEntity.copy(id = insertedId), incomingItems))
                 restoredPlansCount++
+            } else {
+                val updatedPlan = existingMatch.plan.copy(
+                    title = existingMatch.plan.title.ifBlank { planSync.title },
+                    status = if (planSync.status.isNotBlank()) planSync.status else existingMatch.plan.status,
+                    notes = existingMatch.plan.notes.ifBlank { planSync.notes }
+                )
+                val existingItemKeys = existingMatch.items.associateBy {
+                    "${it.productName.trim().lowercase(Locale.ROOT)}|${it.unit.trim().lowercase(Locale.ROOT)}"
+                }
+                val missingItems = incomingItems.filter { item ->
+                    !existingItemKeys.containsKey("${item.productName.trim().lowercase(Locale.ROOT)}|${item.unit.trim().lowercase(Locale.ROOT)}")
+                }
+                if (updatedPlan != existingMatch.plan || missingItems.isNotEmpty()) {
+                    repository.updateProcurementPlanWithItems(updatedPlan, existingMatch.items + missingItems)
+                    restoredPlansCount++
+                }
             }
         }
 
-        // Restore App Settings (Theme, UI Customization, Units)
+        // Restore App Settings (Theme, UI Customization, Units, SubCategories, Report Filter, Widget & Update Config)
+        var settingsRestored = false
         remoteBundle.appSettings?.let { settings ->
-            setThemeMode(settings.themeMode)
-            setCustomColor(settings.customColor)
-            setFontSizeScale(settings.fontSizeScale)
-            setPaddingScale(settings.paddingScale)
-            setButtonHeight(settings.buttonHeight)
-            setCornerRadius(settings.cornerRadius)
-            setCustomTextColor(settings.customTextColor)
-            setCustomBackgroundColor(settings.customBackgroundColor)
-            setShowMatrixBackground(settings.showMatrixBackground)
-            val unitSet = settings.customUnits.toSet()
-            _customUnits.value = settings.customUnits.sorted()
-            appPrefs?.edit { putStringSet("custom_units", unitSet) }
-
-            val subCatSet = settings.customSubCategories.toSet()
-            _customSubCategories.value = settings.customSubCategories.sorted()
-            appPrefs?.edit { putStringSet("custom_sub_categories", subCatSet) }
+            applyRestoredAppSettings(settings)
+            settingsRestored = true
         }
 
         val totalTxRestored = mergedTransactions.inserted.size
-        val totalProdRestored = mergedProducts.inserted.size
-        val totalExistingTx = remoteBundle.transactions.size - totalTxRestored
+        val totalProdRestored = mergedProducts.inserted.size + mergedProducts.updated.size
+        val totalExistingTx = (remoteBundle.transactions.size - totalTxRestored).coerceAtLeast(0)
 
         val note = if (totalExistingTx > 0) " ($totalExistingTx sudah ada sebelumnya)" else ""
-        val msg = if (totalTxRestored > 0 || totalProdRestored > 0 || restoredPlansCount > 0) {
-            "Berhasil memulihkan: $totalTxRestored transaksi, $totalProdRestored produk, & $restoredPlansCount rencana$note"
-        } else {
-            "Data cadangan terbaca (${remoteBundle.transactions.size} transaksi & ${remoteBundle.products.size} produk sudah ada di aplikasi)"
+        val msg = when {
+            totalTxRestored > 0 || totalProdRestored > 0 || restoredPlansCount > 0 || restoredCategoriesCount > 0 ->
+                "Berhasil memulihkan: $totalTxRestored transaksi, $totalProdRestored produk, & $restoredPlansCount rencana$note"
+            settingsRestored ->
+                "Pengaturan aplikasi & widget berhasil dipulihkan!"
+            else ->
+                "Data cadangan terbaca (${remoteBundle.transactions.size} transaksi & ${remoteBundle.products.size} produk sudah ada di aplikasi)"
         }
         return RestoreResult(true, msg)
     }

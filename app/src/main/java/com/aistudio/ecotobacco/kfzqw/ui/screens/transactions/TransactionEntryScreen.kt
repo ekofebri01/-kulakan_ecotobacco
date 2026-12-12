@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -17,19 +18,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -84,6 +93,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -98,6 +108,7 @@ import com.aistudio.ecotobacco.kfzqw.ui.components.UnitManagementDialog
 import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.scaled
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -113,7 +124,7 @@ data class ManualCartItem(
     val unit: String
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TransactionEntryScreen(
     viewModel: TobaccoViewModel,
@@ -183,7 +194,33 @@ fun TransactionEntryScreen(
     }
 
     val coroutineScope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val actionRowBringIntoViewRequester = remember { BringIntoViewRequester() }
     var isGalleryScanning by remember { mutableStateOf(false) }
+
+    val canAddCurrentItem = selectedProduct.isNotBlank() &&
+        quantity.isNotBlank() &&
+        unitPrice.isNotBlank() &&
+        parsedQty > 0 &&
+        parsedPrice >= 0
+
+    val addCurrentItemToCart: () -> Unit = {
+        if (canAddCurrentItem) {
+            val newItem = ManualCartItem(
+                productName = selectedProduct.trim(),
+                quantity = parsedQty,
+                unitPrice = parsedPrice,
+                unit = activeUnit
+            )
+            manualItemsList = manualItemsList + newItem
+            selectedProduct = ""
+            quantity = ""
+            unitPrice = ""
+            Toast.makeText(context, "Item ditambahkan ke daftar kulakan", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Lengkapi nama produk, jumlah, dan harga terlebih dahulu", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val csvPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -318,13 +355,10 @@ fun TransactionEntryScreen(
                 }
             },
             bottomBar = {
-                val isFormValid = manualItemsList.isNotEmpty() ||
-                    (selectedProduct.isNotBlank() && quantity.isNotBlank() && unitPrice.isNotBlank() && parsedQty > 0)
+                val isFormValid = manualItemsList.isNotEmpty() || canAddCurrentItem
 
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .imePadding(),
+                    modifier = Modifier.fillMaxWidth(),
                     color = if (isDarkSurface) Color(0xFF121815) else surfaceColor,
                     shadowElevation = 14.dp,
                     shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
@@ -333,10 +367,14 @@ fun TransactionEntryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars
+                                    .union(WindowInsets.ime)
+                                    .only(WindowInsetsSides.Bottom)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(
                             modifier = Modifier
@@ -349,14 +387,16 @@ fun TransactionEntryScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = "Total Kulakan",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium,
-                                    fontSize = 11.5.sp.scaled
+                                    fontSize = 11.sp.scaled,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (manualItemsList.isNotEmpty()) {
                                     Surface(
@@ -368,7 +408,8 @@ fun TransactionEntryScreen(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = primaryColor,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                                         )
                                     }
                                 }
@@ -378,7 +419,7 @@ fun TransactionEntryScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (totalTransaction > 0) primaryColor else MaterialTheme.colorScheme.onSurface,
-                                fontSize = 21.sp.scaled,
+                                fontSize = 18.5.sp.scaled,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -394,7 +435,38 @@ fun TransactionEntryScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.width(12.dp))
+                        FilledTonalButton(
+                            onClick = addCurrentItemToCart,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("sticky_add_to_cart_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 11.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (canAddCurrentItem) primaryColor.copy(alpha = 0.45f)
+                                else borderColor.copy(alpha = 0.7f)
+                            ),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = if (canAddCurrentItem) primaryColor.copy(alpha = 0.18f)
+                                else if (isDarkSurface) Color(0xFF19221E) else surfaceVariant.copy(alpha = 0.55f),
+                                contentColor = if (canAddCurrentItem) primaryColor
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Tambah ke Daftar",
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Daftar",
+                                fontSize = 13.sp.scaled,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
 
                         Button(
                             onClick = {
@@ -430,9 +502,9 @@ fun TransactionEntryScreen(
                             },
                             modifier = Modifier
                                 .height(48.dp)
-                                .width(140.dp)
                                 .testTag("save_transaction_button"),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp),
                             enabled = isFormValid,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = primaryColor,
@@ -444,13 +516,14 @@ fun TransactionEntryScreen(
                             Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(17.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "Simpan",
-                                fontSize = 14.5.sp.scaled,
-                                fontWeight = FontWeight.ExtraBold
+                                fontSize = 13.5.sp.scaled,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -478,12 +551,16 @@ fun TransactionEntryScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(
+                            top = innerPadding.calculateTopPadding(),
+                            bottom = innerPadding.calculateBottomPadding()
+                        )
                         .verticalScroll(scrollState)
                         .padding(
                             start = 14.dp,
                             end = 14.dp,
-                            top = innerPadding.calculateTopPadding() + 2.dp,
-                            bottom = innerPadding.calculateBottomPadding() + 8.dp
+                            top = 2.dp,
+                            bottom = 12.dp
                         )
                         .animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1227,6 +1304,15 @@ fun TransactionEntryScreen(
                                         keyboardType = KeyboardType.Number,
                                         imeAction = ImeAction.Done
                                     ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            focusManager.clearFocus()
+                                            coroutineScope.launch {
+                                                delay(120L)
+                                                actionRowBringIntoViewRequester.bringIntoView()
+                                            }
+                                        }
+                                    ),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = primaryColor,
                                         unfocusedBorderColor = borderColor,
@@ -1419,31 +1505,17 @@ fun TransactionEntryScreen(
 
                             // Add to List + View Cart Row
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bringIntoViewRequester(actionRowBringIntoViewRequester),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Button(
-                                    onClick = {
-                                        if (selectedProduct.isNotBlank() && parsedQty > 0 && parsedPrice >= 0) {
-                                            val newItem = ManualCartItem(
-                                                productName = selectedProduct.trim(),
-                                                quantity = parsedQty,
-                                                unitPrice = parsedPrice,
-                                                unit = activeUnit
-                                            )
-                                            manualItemsList = manualItemsList + newItem
-                                            selectedProduct = ""
-                                            quantity = ""
-                                            unitPrice = ""
-                                            Toast.makeText(context, "Item ditambahkan ke daftar kulakan", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            Toast.makeText(context, "Lengkapi nama produk, jumlah, dan harga terlebih dahulu", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
+                                    onClick = addCurrentItemToCart,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(46.dp)
+                                        .height(48.dp)
                                         .testTag("add_to_cart_button"),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
@@ -1465,7 +1537,7 @@ fun TransactionEntryScreen(
                                     FilledTonalButton(
                                         onClick = { showCartModal = true },
                                         modifier = Modifier
-                                            .height(46.dp)
+                                            .height(48.dp)
                                             .testTag("open_cart_modal_button"),
                                         shape = RoundedCornerShape(14.dp),
                                         contentPadding = PaddingValues(horizontal = 12.dp),

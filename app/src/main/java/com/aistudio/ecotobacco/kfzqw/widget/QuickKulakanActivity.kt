@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -68,7 +70,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -156,6 +161,8 @@ class QuickKulakanActivity : ComponentActivity() {
                 val quantity = quantityStr.replace(",", ".").toDoubleOrNull() ?: 0.0
                 val unitPrice = unitPriceStr.replace(",", ".").toDoubleOrNull() ?: 0.0
                 val totalAmount = quantity * unitPrice
+                val focusManager = LocalFocusManager.current
+                val keyboardController = LocalSoftwareKeyboardController.current
 
                 // Filter matching products
                 val filteredProducts = remember(productName, availableProducts.size) {
@@ -290,6 +297,7 @@ class QuickKulakanActivity : ComponentActivity() {
                                     placeholder = { Text("Ketik nama produk...", color = Color(0xFF64748B)) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .bringIntoViewOnFocus(),
@@ -457,6 +465,7 @@ class QuickKulakanActivity : ComponentActivity() {
                                             keyboardType = KeyboardType.Decimal,
                                             imeAction = ImeAction.Next
                                         ),
+                                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .bringIntoViewOnFocus(),
@@ -478,6 +487,7 @@ class QuickKulakanActivity : ComponentActivity() {
                                         placeholder = { Text("kg", color = Color(0xFF64748B)) },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .bringIntoViewOnFocus(),
@@ -504,6 +514,7 @@ class QuickKulakanActivity : ComponentActivity() {
                                         keyboardType = KeyboardType.Number,
                                         imeAction = ImeAction.Next
                                     ),
+                                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Next) }),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .bringIntoViewOnFocus(),
@@ -526,6 +537,12 @@ class QuickKulakanActivity : ComponentActivity() {
                                     placeholder = { Text("Ketik nama supplier / petani...", color = Color(0xFF64748B)) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = {
+                                            focusManager.clearFocus()
+                                            keyboardController?.hide()
+                                        }
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .bringIntoViewOnFocus(),
@@ -657,9 +674,13 @@ class QuickKulakanActivity : ComponentActivity() {
                                 ) {
                                 OutlinedButton(
                                     onClick = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
                                         if (hasChanges) showDiscardConfirm = true else finish()
                                     },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF94A3B8))
                                 ) {
@@ -668,6 +689,8 @@ class QuickKulakanActivity : ComponentActivity() {
 
                                 Button(
                                     onClick = {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
                                         val trimmedName = productName.trim()
                                         if (trimmedName.isBlank()) {
                                             Toast.makeText(this@QuickKulakanActivity, "Nama barang tidak boleh kosong", Toast.LENGTH_SHORT).show()
@@ -716,8 +739,12 @@ class QuickKulakanActivity : ComponentActivity() {
                                                         )
                                                     }
 
-                                                    // Notify widget immediately
+                                                    // Notify widget immediately & update local auto-backup
                                                     TobaccoAppWidgetProvider.notifyDataChanged(applicationContext)
+                                                    com.aistudio.ecotobacco.kfzqw.data.remote.BackupSerializationHelper.exportLocalAutoBackupFromDao(
+                                                        applicationContext,
+                                                        dao
+                                                    )
                                                 }
 
                                                 withContext(Dispatchers.Main) {
@@ -737,7 +764,9 @@ class QuickKulakanActivity : ComponentActivity() {
                                         }
                                     },
                                     enabled = !isSaving,
-                                    modifier = Modifier.weight(1.5f),
+                                    modifier = Modifier
+                                        .weight(1.5f)
+                                        .heightIn(min = 48.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
                                 ) {
