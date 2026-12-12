@@ -1,5 +1,13 @@
 # Changelog Eco Tobacco
 
+## v6.1 (Build 33) — 12 Des 2026
+**Tumpukan Kartu Total Kulakan Bulanan Geser Kiri-Kanan**
+
+### What's New
+- **Kartu Total Kulakan Bulanan Geser Kiri-Kanan**: Kartu ringkasan total kulakan di Beranda kini berformat tumpukan kartu interaktif yang dapat digeser (*swipe*) ke kiri untuk melihat bulan sebelumnya dan ke kanan untuk bulan berikutnya, lengkap dengan animasi transisi kedalaman (*scale & alpha*) yang halus serta indikator titik posisi bulan.
+
+---
+
 ## v6.0 (Build 32) — 12 Des 2026
 **Pemisah Grup Sticky Rekap Kulakan, Ceklist Kontras Tinggi, & Input Rencana Ringkas**
 

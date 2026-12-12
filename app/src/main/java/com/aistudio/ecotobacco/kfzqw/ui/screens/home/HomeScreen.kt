@@ -28,11 +28,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Assessment
@@ -77,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
@@ -95,9 +101,11 @@ import com.aistudio.ecotobacco.kfzqw.ui.theme.scaled
 import com.aistudio.ecotobacco.kfzqw.viewmodel.TobaccoViewModel
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     viewModel: TobaccoViewModel,
@@ -118,6 +126,7 @@ fun HomeScreen(
     var versionClickCount by remember { mutableIntStateOf(0) }
     var lastVersionClickTime by remember { mutableLongStateOf(0L) }
 
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val totalSpent by viewModel.totalSpentThisMonth.collectAsStateWithLifecycle()
     val transCount by viewModel.transactionCountThisMonth.collectAsStateWithLifecycle()
     val prodCount by viewModel.productCount.collectAsStateWithLifecycle()
@@ -442,106 +451,177 @@ fun HomeScreen(
                     }
                 }
 
-                // --- 4. HERO EMERALD SUMMARY CARD ("Total Kulakan Bulan Ini") ---
+                // --- 4. HERO EMERALD SUMMARY CARD STACK PAGER ("Total Kulakan Bulanan") ---
                 val heroGradientStart = lerp(Color(0xFF195E42), primaryAccent, 0.14f)
                 val heroGradientEnd = lerp(Color(0xFF0E3424), primaryAccent, 0.06f)
                 val heroShape = RoundedCornerShape(24.dp)
+                val pagerState = rememberPagerState(initialPage = 30) { 60 }
 
-                Surface(
-                    onClick = onNavigateToReportsThisMonth,
-                    shape = heroShape,
-                    color = Color.Transparent,
-                    border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.30f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_hero_total_card")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(heroGradientStart, heroGradientEnd)
-                                )
-                            )
-                            .padding(horizontal = 20.dp.scaled, vertical = 20.dp.scaled)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp.scaled)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Total Kulakan Bulan Ini",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 14.sp.scaled
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    modifier = Modifier.size(38.dp.scaled)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Payments,
-                                            contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.92f),
-                                            modifier = Modifier.size(19.dp.scaled)
-                                        )
-                                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 0.dp),
+                        pageSpacing = 12.dp
+                    ) { page ->
+                        val cal = Calendar.getInstance().apply {
+                            add(Calendar.MONTH, page - 30)
+                        }
+                        val targetYear = cal.get(Calendar.YEAR)
+                        val targetMonth = cal.get(Calendar.MONTH)
+                        val monthLocale = Locale.forLanguageTag("id-ID")
+                        val monthName = SimpleDateFormat("MMMM yyyy", monthLocale).format(cal.time)
+                            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(monthLocale) else it.toString() }
+
+                        val isCurrentMonth = (page == 30)
+                        val cardTitle = if (isCurrentMonth) "Total Kulakan Bulan Ini" else "Total Kulakan — $monthName"
+
+                        val monthTransactions = transactions.filter { tx ->
+                            val txCal = Calendar.getInstance().apply { timeInMillis = tx.date }
+                            txCal.get(Calendar.YEAR) == targetYear && txCal.get(Calendar.MONTH) == targetMonth
+                        }
+                        val monthTotal = monthTransactions.sumOf { it.total }
+                        val monthCount = monthTransactions.size
+
+                        val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                        val scale = kotlin.math.max(0.92f, 1f - kotlin.math.abs(pageOffset) * 0.08f)
+                        val cardAlpha = kotlin.math.max(0.6f, 1f - kotlin.math.abs(pageOffset) * 0.4f)
+
+                        Surface(
+                            onClick = onNavigateToReportsThisMonth,
+                            shape = heroShape,
+                            color = Color.Transparent,
+                            border = BorderStroke(1.dp, primaryAccent.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = cardAlpha
                                 }
-                            }
-
-                            Text(
-                                text = currencyFormatter.format(totalSpent.toDouble()).replace("Rp", "Rp "),
-                                style = MaterialTheme.typography.displaySmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                fontSize = 35.sp.scaled,
-                                letterSpacing = (-0.5).sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (totalSpent <= 0.0) {
-                                        "Belum ada kulakan bulan ini"
-                                    } else {
-                                        "$transCount transaksi bulan ini"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 12.sp.scaled
-                                )
-
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    repeat(5) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(6.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.25f))
+                                .testTag("home_hero_total_card_$page")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(heroGradientStart, heroGradientEnd)
                                         )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(width = 7.dp, height = 10.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White)
                                     )
+                                    .padding(horizontal = 20.dp.scaled, vertical = 20.dp.scaled)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp.scaled)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = cardTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 14.sp.scaled
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            modifier = Modifier.size(38.dp.scaled)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Payments,
+                                                    contentDescription = null,
+                                                    tint = Color.White.copy(alpha = 0.92f),
+                                                    modifier = Modifier.size(19.dp.scaled)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = currencyFormatter.format(monthTotal).replace("Rp", "Rp "),
+                                        style = MaterialTheme.typography.displaySmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        fontSize = 35.sp.scaled,
+                                        letterSpacing = (-0.5).sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (monthTotal <= 0.0) {
+                                                "Belum ada kulakan di bulan ini"
+                                            } else {
+                                                "$monthCount transaksi di bulan ini"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontSize = 12.sp.scaled
+                                        )
+
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.ChevronLeft,
+                                                contentDescription = "Sebelumnya",
+                                                tint = Color.White.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Geser",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.65f),
+                                                fontSize = 10.sp
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.ChevronRight,
+                                                contentDescription = "Selanjutnya",
+                                                tint = Color.White.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
+
+                    // Pager Indicators
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val currentPage = pagerState.currentPage
+                        val startIdx = (currentPage - 2).coerceAtLeast(0)
+                        val endIdx = (currentPage + 2).coerceAtMost(59)
+
+                        for (i in startIdx..endIdx) {
+                            val isSelected = (i == currentPage)
+                            val dotWidth = if (isSelected) 16.dp else 6.dp
+                            Box(
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .height(5.dp)
+                                    .width(dotWidth)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isSelected) primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    )
+                            )
                         }
                     }
                 }
