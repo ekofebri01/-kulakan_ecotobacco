@@ -1,5 +1,15 @@
 # Changelog Eco Tobacco
 
+## v6.0 (Build 32) — 12 Des 2026
+**Pemisah Grup Sticky Rekap Kulakan, Ceklist Kontras Tinggi, & Input Rencana Ringkas**
+
+### What's New
+- **Pemisah Grup Sticky di Rekap Kulakan**: Daftar transaksi kini otomatis terkelompok dengan *sticky header* yang menempel di atas saat digulir—per tanggal (lengkap dengan penanda *Hari Ini* & *Kemarin*) pada tampilan Harian, Mingguan, dan Bulanan, serta per bulan pada tampilan Tahunan dan All Time—beserta jumlah transaksi dan subtotal belanja (`Rp`).
+- **Kotak Ceklist Lebih Jelas di Detail Rencana Kulakan**: Kotak ceklist yang belum dicentang kini memakai latar isi lembut dan garis tepi kontras tinggi agar mudah terlihat di tema gelap maupun terang, sementara item yang sudah dicentang tampil dengan centang solid kontras tinggi, sorotan kartu, dan lencana *Sudah Dibeli*.
+- **Tombol Tunggal Input Rencana Cepat Widget**: Menghapus tombol ganda di dalam form tambah rencana widget dan menyatukannya menjadi satu tombol `+ Daftar` / `Perbarui` di bar bawah yang tetap aman di atas keyboard.
+
+---
+
 ## v5.9 (Build 31) — 12 Des 2026
 **Penyempurnaan Backup Menyeluruh & Form Anti-Tertutup Keyboard**
 

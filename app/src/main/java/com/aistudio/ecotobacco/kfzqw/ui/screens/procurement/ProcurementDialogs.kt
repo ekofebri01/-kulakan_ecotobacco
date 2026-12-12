@@ -11,9 +11,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -117,9 +121,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -1939,37 +1946,97 @@ fun PlanDetailDialog(
                         val isChecked = item.isBought
                         val subtotal = item.targetQuantity * item.estimatedUnitPrice
 
+                        val cardContainerColor by animateColorAsState(
+                            targetValue = if (isChecked) primaryColor.copy(alpha = 0.14f) else surfaceColor,
+                            label = "checklistCardBg"
+                        )
+                        val cardBorderColor by animateColorAsState(
+                            targetValue = if (isChecked) {
+                                primaryColor.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                            },
+                            label = "checklistCardBorder"
+                        )
+                        val uncheckedFillColor = lerp(
+                            surfaceVariant,
+                            MaterialTheme.colorScheme.onSurface,
+                            0.10f
+                        )
+                        val uncheckedBorderColor = lerp(
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                            MaterialTheme.colorScheme.onSurface,
+                            0.30f
+                        )
+                        val checkBoxBgColor by animateColorAsState(
+                            targetValue = if (isChecked) primaryColor else uncheckedFillColor,
+                            label = "checkBoxBg"
+                        )
+                        val checkBoxBorderColor by animateColorAsState(
+                            targetValue = if (isChecked) primaryColor else uncheckedBorderColor,
+                            label = "checkBoxBorder"
+                        )
+
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .clickable { onToggle(item) },
+                                .clickable { onToggle(item) }
+                                .testTag("checklist_item_card_${item.id}"),
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isChecked) primaryColor.copy(alpha = 0.07f) else surfaceColor
-                            ),
+                            colors = CardDefaults.cardColors(containerColor = cardContainerColor),
                             border = BorderStroke(
-                                1.dp,
-                                if (isChecked) primaryColor.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                width = if (isChecked) 1.5.dp else 1.dp,
+                                color = cardBorderColor
                             ),
                             elevation = CardDefaults.cardElevation(defaultElevation = if (isChecked) 0.dp else 1.dp)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
+                                    .padding(start = 6.dp, end = 14.dp, top = 10.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { onToggle(item) },
-                                    colors = CheckboxDefaults.colors(
-                                        checkedColor = primaryColor,
-                                        uncheckedColor = MaterialTheme.colorScheme.outline
-                                    )
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .toggleable(
+                                            value = isChecked,
+                                            role = Role.Checkbox,
+                                            onValueChange = { onToggle(item) }
+                                        )
+                                        .testTag("checklist_item_checkbox_${item.id}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(checkBoxBgColor)
+                                            .border(
+                                                width = 2.dp,
+                                                color = checkBoxBorderColor,
+                                                shape = RoundedCornerShape(8.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = isChecked,
+                                            enter = fadeIn() + scaleIn(initialScale = 0.6f),
+                                            exit = fadeOut() + scaleOut(targetScale = 0.6f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Sudah dicentang",
+                                                tint = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
 
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -1977,7 +2044,7 @@ fun PlanDetailDialog(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         textDecoration = if (isChecked) TextDecoration.LineThrough else TextDecoration.None,
-                                        color = if (isChecked) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurface,
+                                        color = if (isChecked) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1988,7 +2055,10 @@ fun PlanDetailDialog(
                                     )
                                 }
 
-                                Column(horizontalAlignment = Alignment.End) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
                                     Text(
                                         text = formatter.format(subtotal).replace("Rp", "Rp "),
                                         style = MaterialTheme.typography.titleSmall,
@@ -1996,13 +2066,19 @@ fun PlanDetailDialog(
                                         color = if (isChecked) primaryColor else MaterialTheme.colorScheme.onSurface
                                     )
                                     if (isChecked) {
-                                        Text(
-                                            text = "Sudah Dibeli",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = primaryColor,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = primaryColor.copy(alpha = 0.16f)
+                                        ) {
+                                            Text(
+                                                text = "Sudah Dibeli",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = primaryColor,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

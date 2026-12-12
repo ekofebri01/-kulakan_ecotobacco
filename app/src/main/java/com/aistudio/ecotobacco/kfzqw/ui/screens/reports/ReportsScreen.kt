@@ -2,6 +2,7 @@ package com.aistudio.ecotobacco.kfzqw.ui.screens.reports
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmark
@@ -96,7 +98,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReportsScreen(
     viewModel: TobaccoViewModel,
@@ -203,6 +205,13 @@ fun ReportsScreen(
             "Tahunan" -> cal.get(Calendar.YEAR).toString()
             else -> "All Time"
         }
+    }
+
+    val groupedSections = remember(filteredTransactions, filterBy) {
+        groupTransactionsForReport(
+            transactions = filteredTransactions,
+            filterBy = filterBy
+        )
     }
 
     val totalSpent = remember(filteredTransactions) { filteredTransactions.sumOf { it.total } }
@@ -538,29 +547,87 @@ fun ReportsScreen(
                 }
             }
 
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(filteredTransactions, key = { it.id }) { t ->
-                    val isSelected = selectedIds.contains(t.id)
-                    TransactionItemCard(
-                        transaction = t,
-                        isSelected = isSelected,
-                        isSelectionMode = isSelectionMode,
-                        currencyFormatter = currencyFormatter,
-                        onClick = { 
-                            if (isSelectionMode) {
-                                selectedIds = if (isSelected) selectedIds - t.id else selectedIds + t.id
-                                if (selectedIds.isEmpty()) isSelectionMode = false
+            if (groupedSections.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .testTag("reports_empty_state"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "Belum ada transaksi kulakan",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (selectedSupplier == "Semua Supplier") {
+                                "Tidak ada catatan kulakan untuk periode $periodDisplay."
                             } else {
-                                transactionOptionsTarget = t 
-                            }
-                        },
-                        onLongClick = { 
-                            if (!isSelectionMode) {
-                                isSelectionMode = true
-                                selectedIds = setOf(t.id)
-                            }
+                                "Tidak ada catatan kulakan dari $selectedSupplier pada periode $periodDisplay."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("reports_transaction_list"),
+                    contentPadding = PaddingValues(top = 0.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    groupedSections.forEach { section ->
+                        stickyHeader(key = "header_${section.groupKey}") {
+                            TransactionGroupHeader(
+                                section = section,
+                                currencyFormatter = currencyFormatter
+                            )
                         }
-                    )
+
+                        items(
+                            items = section.transactions,
+                            key = { it.id }
+                        ) { t ->
+                            val isSelected = selectedIds.contains(t.id)
+                            TransactionItemCard(
+                                transaction = t,
+                                isSelected = isSelected,
+                                isSelectionMode = isSelectionMode,
+                                currencyFormatter = currencyFormatter,
+                                onClick = {
+                                    if (isSelectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - t.id else selectedIds + t.id
+                                        if (selectedIds.isEmpty()) isSelectionMode = false
+                                    } else {
+                                        transactionOptionsTarget = t
+                                    }
+                                },
+                                onLongClick = {
+                                    if (!isSelectionMode) {
+                                        isSelectionMode = true
+                                        selectedIds = setOf(t.id)
+                                    }
+                                },
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

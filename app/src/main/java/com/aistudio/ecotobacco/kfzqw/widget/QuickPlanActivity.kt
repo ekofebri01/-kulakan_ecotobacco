@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,8 +30,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -78,7 +75,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -97,7 +93,6 @@ import com.aistudio.ecotobacco.kfzqw.data.local.entities.ProductEntity
 import com.aistudio.ecotobacco.kfzqw.ui.components.bringIntoViewOnFocus
 import com.aistudio.ecotobacco.kfzqw.ui.theme.EcoTobaccoTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.NumberFormat
@@ -184,8 +179,6 @@ class QuickPlanActivity : ComponentActivity() {
                 val currentInputPrice = estimatedPriceStr.replace(",", ".").toDoubleOrNull() ?: 0.0
                 val focusManager = LocalFocusManager.current
                 val keyboardController = LocalSoftwareKeyboardController.current
-                @OptIn(ExperimentalFoundationApi::class)
-                val addBtnBringIntoView = remember { BringIntoViewRequester() }
 
                 val addOrUpdateDraftItem: () -> Unit = {
                     val trimmedItem = itemName.trim()
@@ -493,7 +486,7 @@ class QuickPlanActivity : ComponentActivity() {
                                         border = BorderStroke(1.dp, Color(0xFF334155))
                                     ) {
                                         Text(
-                                            "Belum ada barang dalam rencana ini. Isi formulir di bawah lalu ketuk '+ Tambah Produk ke Rencana' untuk memasukkan beberapa produk.",
+                                            "Belum ada barang dalam rencana ini. Isi formulir di bawah lalu ketuk '+ Daftar' di bar bawah untuk memasukkan beberapa produk.",
                                             fontSize = 11.sp,
                                             color = Color(0xFF94A3B8),
                                             modifier = Modifier.padding(12.dp)
@@ -867,7 +860,6 @@ class QuickPlanActivity : ComponentActivity() {
                                     // Estimated Price
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("Estimasi Harga Satuan (Rp Opsional)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCBD5E1))
-                                        @OptIn(ExperimentalFoundationApi::class)
                                         OutlinedTextField(
                                             value = estimatedPriceStr,
                                             onValueChange = { estimatedPriceStr = it },
@@ -885,15 +877,7 @@ class QuickPlanActivity : ComponentActivity() {
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .bringIntoViewOnFocus()
-                                                .onFocusEvent { state ->
-                                                    if (state.isFocused) {
-                                                        coroutineScope.launch {
-                                                            delay(220)
-                                                            addBtnBringIntoView.bringIntoView()
-                                                        }
-                                                    }
-                                                },
+                                                .bringIntoViewOnFocus(),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = OutlinedTextFieldDefaults.colors(
                                                 focusedBorderColor = Color(0xFF38BDF8),
@@ -901,35 +885,6 @@ class QuickPlanActivity : ComponentActivity() {
                                                 focusedTextColor = Color.White,
                                                 unfocusedTextColor = Color.White
                                             )
-                                        )
-                                    }
-
-                                    // Add Item to Draft Button
-                                    @OptIn(ExperimentalFoundationApi::class)
-                                    Button(
-                                        onClick = { addOrUpdateDraftItem() },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .bringIntoViewRequester(addBtnBringIntoView)
-                                            .testTag("quick_plan_inline_add_button"),
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (editingItemId != null) Color(0xFF0284C7) else Color(0xFF1E293B)
-                                        ),
-                                        border = BorderStroke(1.dp, Color(0xFF38BDF8))
-                                    ) {
-                                        Icon(
-                                            if (editingItemId != null) Icons.Default.Save else Icons.Default.Add,
-                                            contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            if (editingItemId != null) "Simpan Perubahan Produk" else "+ Tambah Produk ke Rencana",
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF38BDF8)
                                         )
                                     }
                                 }
