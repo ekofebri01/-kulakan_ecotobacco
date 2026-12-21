@@ -3,172 +3,222 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
+    android:background="@android:color/transparent"
     android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="8dp"
-    android:paddingVertical="4dp">
+    android:orientation="horizontal">
 
-    <!-- Mini Left: App Icon & Brand (Clickable to Home) -->
+    <!-- Torn Serrated Left Ticket Edge -->
+    <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_ticket_edge_left" />
+
+    <!-- Main Left Glass Body (Brand + Kulakan & Rencana Cards) -->
     <LinearLayout
-        android:id="@+id/widget_header"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingEnd="6dp">
-
-        <ImageView
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:contentDescription="@string/app_name"
-            android:src="@drawable/ic_widget_inventory" />
-
-        <TextView
-            android:id="@+id/widget_tv_brand"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:ellipsize="end"
-            android:maxEms="6"
-            android:maxLines="1"
-            android:singleLine="true"
-            android:text="ECO"
-            android:textColor="#F59E0B"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Center Section: Balanced Kulakan & Rencana Side-by-Side Cards -->
-    <LinearLayout
-        android:id="@+id/widget_content_grid"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:baselineAligned="false"
+        android:background="@drawable/widget_ticket_body_h"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingVertical="6dp">
 
-        <!-- Card 1: Kulakan (Clickable to Reports) -->
+        <!-- Mini Left: App Icon & Brand (Clickable to Home) -->
         <LinearLayout
-            android:id="@+id/card_widget_hero"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1.15"
-            android:background="@drawable/widget_hero_card_bg"
+            android:id="@+id/widget_header"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="vertical"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp">
+            android:orientation="horizontal"
+            android:paddingEnd="5dp">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/widget_tv_kulakan_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:singleLine="true"
-                    android:text="KULAKAN"
-                    android:textColor="#34D399"
-                    android:textSize="8sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_tv_kulakan_stats"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="3dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:singleLine="true"
-                    android:text="• 0 Trx"
-                    android:textColor="#CBD5E1"
-                    android:textSize="8sp" />
-            </LinearLayout>
+            <ImageView
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:contentDescription="@string/app_name"
+                android:src="@drawable/ic_widget_inventory" />
 
             <TextView
-                android:id="@+id/widget_tv_total_kulakan_amount"
+                android:id="@+id/widget_tv_brand"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
                 android:ellipsize="end"
+                android:maxEms="6"
                 android:maxLines="1"
                 android:singleLine="true"
-                android:text="Rp 0"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
+                android:text="ECO"
+                android:textColor="#F59E0B"
+                android:textSize="10.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <FrameLayout
-            android:id="@+id/widget_grid_spacer"
-            android:layout_width="4dp"
-            android:layout_height="1dp" />
-
-        <!-- Card 2: Rencana (Clickable to Plans) -->
+        <!-- Center Section: Balanced Kulakan & Rencana Side-by-Side Cards -->
         <LinearLayout
-            android:id="@+id/card_widget_plans"
+            android:id="@+id/widget_content_grid"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="1.0"
-            android:background="@drawable/widget_card_bg"
+            android:layout_weight="1"
+            android:baselineAligned="false"
             android:gravity="center_vertical"
-            android:orientation="vertical"
-            android:paddingHorizontal="6dp"
-            android:paddingVertical="2dp">
+            android:orientation="horizontal">
 
+            <!-- Card 1: Kulakan -->
             <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:id="@+id/card_widget_hero"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.15"
+                android:background="@drawable/widget_hero_card_bg"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp">
 
-                <ImageView
-                    android:layout_width="9dp"
-                    android:layout_height="9dp"
-                    android:contentDescription="Plan"
-                    android:src="@drawable/ic_widget_plan" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/widget_tv_kulakan_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:text="KULAKAN"
+                        android:textColor="#34D399"
+                        android:textSize="8sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/widget_tv_kulakan_stats"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="3dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:text="• 0 Trx"
+                        android:textColor="#CBD5E1"
+                        android:textSize="8sp" />
+                </LinearLayout>
 
                 <TextView
+                    android:id="@+id/widget_tv_total_kulakan_amount"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:singleLine="true"
-                    android:text="RENCANA"
-                    android:textColor="#38BDF8"
-                    android:textSize="8sp"
+                    android:text="Rp 0"
+                    android:textColor="#FFFFFF"
+                    android:textSize="12.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/widget_tv_active_plans"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="0 Rencana"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+            <FrameLayout
+                android:id="@+id/widget_grid_spacer"
+                android:layout_width="4dp"
+                android:layout_height="1dp" />
+
+            <!-- Card 2: Rencana -->
+            <LinearLayout
+                android:id="@+id/card_widget_plans"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.0"
+                android:background="@drawable/widget_card_bg"
+                android:gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingHorizontal="6dp"
+                android:paddingVertical="2dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="9dp"
+                        android:layout_height="9dp"
+                        android:contentDescription="Plan"
+                        android:src="@drawable/ic_widget_plan" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="2dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:text="RENCANA"
+                        android:textColor="#38BDF8"
+                        android:textSize="8sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/widget_tv_active_plans"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:singleLine="true"
+                    android:text="0 Rencana"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Mini Right: Quick Action Buttons Side-by-Side + Refresh -->
+    <!-- Signature Vertical Perforated Tear Column with Top & Bottom Semicircular Notches -->
+    <LinearLayout
+        android:id="@+id/widget_ticket_tear_col"
+        android:layout_width="14dp"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <ImageView
+            android:layout_width="14dp"
+            android:layout_height="9dp"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_ticket_notch_top" />
+
+        <ImageView
+            android:layout_width="14dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_ticket_tear_line_v" />
+
+        <ImageView
+            android:layout_width="14dp"
+            android:layout_height="9dp"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_ticket_notch_bottom" />
+    </LinearLayout>
+
+    <!-- Right Ticket Stub Glass Body: Quick Coupon Buttons + Refresh -->
     <LinearLayout
         android:id="@+id/widget_right_cluster"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="5dp"
+        android:layout_height="match_parent"
+        android:background="@drawable/widget_ticket_body_h"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingHorizontal="5dp"
+        android:paddingVertical="6dp">
 
         <LinearLayout
             android:id="@+id/widget_actions_row"
@@ -201,8 +251,8 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:text="+Input"
-                    android:textColor="#064E3B"
-                    android:textSize="10sp"
+                    android:textColor="#052E23"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -236,7 +286,7 @@
                     android:singleLine="true"
                     android:text="+Plan"
                     android:textColor="#FFFFFF"
-                    android:textSize="10sp"
+                    android:textSize="9.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
@@ -252,6 +302,14 @@
             android:padding="4dp"
             android:src="@drawable/ic_widget_refresh" />
     </LinearLayout>
+
+    <!-- Torn Serrated Right Ticket Edge -->
+    <ImageView
+        android:layout_width="8dp"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_ticket_edge_right" />
 
     <!-- Hidden compatibility IDs -->
     <TextView

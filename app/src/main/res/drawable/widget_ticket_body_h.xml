@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Translucent frosted glass fill inset inside top/bottom borders to avoid double alpha -->
+    <item
+        android:bottom="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#A80D1C2B" />
+        </shape>
+    </item>
+    <!-- Luminous top specular rim stroke -->
+    <item
+        android:bottom="-2dp"
+        android:left="-2dp"
+        android:right="-2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="1dp"
+                android:color="#80CBE6FF" />
+        </shape>
+    </item>
+    <!-- Soft bottom frost rim stroke -->
+    <item
+        android:left="-2dp"
+        android:right="-2dp"
+        android:top="-2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <stroke
+                android:width="1dp"
+                android:color="#66A9CBE8" />
+        </shape>
+    </item>
+</layer-list>

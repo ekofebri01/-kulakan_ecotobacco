@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="16dp"
+    android:viewportWidth="220"
+    android:viewportHeight="16">
+    <!-- Solid glass strip matching notch pieces seamlessly -->
+    <path
+        android:fillColor="#A80D1C2B"
+        android:pathData="M0,0 L220,0 L220,16 L0,16 Z" />
+    <!-- Crisp perforated horizontal tear dashes -->
+    <path
+        android:fillColor="#80BFE0F8"
+        android:pathData="M4,7.3 h9 v1.4 h-9 z M20,7.3 h9 v1.4 h-9 z M36,7.3 h9 v1.4 h-9 z M52,7.3 h9 v1.4 h-9 z M68,7.3 h9 v1.4 h-9 z M84,7.3 h9 v1.4 h-9 z M100,7.3 h9 v1.4 h-9 z M116,7.3 h9 v1.4 h-9 z M132,7.3 h9 v1.4 h-9 z M148,7.3 h9 v1.4 h-9 z M164,7.3 h9 v1.4 h-9 z M180,7.3 h9 v1.4 h-9 z M196,7.3 h9 v1.4 h-9 z M212,7.3 h5 v1.4 h-5 z" />
+</vector>

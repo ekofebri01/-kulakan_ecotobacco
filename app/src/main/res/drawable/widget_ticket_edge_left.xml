@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="9dp"
+    android:height="72dp"
+    android:viewportWidth="9"
+    android:viewportHeight="72">
+    <!-- Translucent frosted dark-glass serrated left edge for horizontal compact ticket -->
+    <path
+        android:fillColor="#A80D1C2B"
+        android:pathData="M9,0 L6.8,0 L1.2,6 L6.8,12 L1.2,18 L6.8,24 L1.2,30 L6.8,36 L1.2,42 L6.8,48 L1.2,54 L6.8,60 L1.2,66 L6.8,72 L9,72 Z" />
+    <path
+        android:strokeWidth="1.0"
+        android:strokeColor="#80CBE6FF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9,0.5 L6.8,0.5 L1.2,6 L6.8,12 L1.2,18 L6.8,24 L1.2,30 L6.8,36 L1.2,42 L6.8,48 L1.2,54 L6.8,60 L1.2,66 L6.8,71.5 L9,71.5" />
+</vector>

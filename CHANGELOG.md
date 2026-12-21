@@ -1,5 +1,14 @@
 # Changelog Eco Tobacco
 
+## v6.2 (Build 34) — 20 Des 2026
+**Widget Unik Tiket Nota Sobek Kaca Semi-Transparan**
+
+### What's New
+- **Siluet Tiket Nota Sobek di Semua Ukuran Widget**: Seluruh ukuran widget layar utama (*Tiny*, *Compact*, *Medium*, dan *Dashboard*) kini berdesain tiket nota sobek dengan tepi bergerigi, takik setengah lingkaran tembus wallpaper, serta garis sobek putus-putus (*horizontal* pada Dashboard/Medium/Tiny dan *vertikal* pada Compact).
+- **Material Kaca Semi-Transparan & Pratinjau Langsung**: Permukaan widget dan kartu metrik di dalamnya memakai nuansa kaca *frosted* tembus pandang dengan kilau tepi tipis agar tetap terbaca tajam di berbagai wallpaper, lengkap dengan pratinjau langsung yang selaras di **Pengaturan > Kustomisasi Widget Layar Utama**.
+
+---
+
 ## v6.1 (Build 33) — 12 Des 2026
 **Tumpukan Kartu Total Kulakan Bulanan Geser Kiri-Kanan**
 

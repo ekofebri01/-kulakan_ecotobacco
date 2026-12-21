@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="10dp"
+    android:height="16dp"
+    android:viewportWidth="10"
+    android:viewportHeight="16">
+    <!-- Left concave semicircular ticket notch (transparent cutout reveals real wallpaper) -->
+    <path
+        android:fillColor="#A80D1C2B"
+        android:pathData="M10,0 L0.5,0 L0.5,1.5 A6.5,6.5 0 0,1 0.5,14.5 L0.5,16 L10,16 Z" />
+    <!-- Specular frost glass stroke following outer edge into the notch curve -->
+    <path
+        android:strokeWidth="1.0"
+        android:strokeColor="#66A9CBE8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M0.5,0 L0.5,1.5 A6.5,6.5 0 0,1 0.5,14.5 L0.5,16" />
+</vector>

@@ -246,6 +246,7 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
                 )
             }
             isCompact -> {
+                val showRightStub = config.hasAnyActionButton() || config.showRefreshButton
                 views.setViewVisibility(R.id.card_widget_plans, if (config.showPlansCard) View.VISIBLE else View.GONE)
                 views.setViewVisibility(
                     R.id.widget_grid_spacer,
@@ -256,8 +257,12 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
                     if (config.showKulakanCard || config.showPlansCard) View.VISIBLE else View.GONE
                 )
                 views.setViewVisibility(
+                    R.id.widget_ticket_tear_col,
+                    if (showRightStub) View.VISIBLE else View.GONE
+                )
+                views.setViewVisibility(
                     R.id.widget_right_cluster,
-                    if (config.hasAnyActionButton() || config.showRefreshButton) View.VISIBLE else View.GONE
+                    if (showRightStub) View.VISIBLE else View.GONE
                 )
             }
             isTiny -> {

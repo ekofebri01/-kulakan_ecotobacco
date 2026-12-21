@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,8 +61,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -668,13 +675,42 @@ private fun WidgetLivePreviewCard(
         SimpleDateFormat("HH:mm 'WIB'", Locale.getDefault()).format(Date())
     }
 
-    // Preview canvas simulating home screen wallpaper dark surface
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF08101A),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    // Preview canvas simulating a colorful dark home screen wallpaper behind frosted glass
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF0A2422),
+                        Color(0xFF0B1C32),
+                        Color(0xFF17213B)
+                    )
+                )
+            )
     ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x4D10B981), Color.Transparent),
+                    center = Offset(size.width * 0.18f, size.height * 0.35f),
+                    radius = size.width * 0.52f
+                ),
+                center = Offset(size.width * 0.18f, size.height * 0.35f),
+                radius = size.width * 0.52f
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0x400EA5E9), Color.Transparent),
+                    center = Offset(size.width * 0.84f, size.height * 0.72f),
+                    radius = size.width * 0.48f
+                ),
+                center = Offset(size.width * 0.84f, size.height * 0.72f),
+                radius = size.width * 0.48f
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -690,43 +726,61 @@ private fun WidgetLivePreviewCard(
                     text = "PRATINJAU LANGSUNG WIDGET",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFF94A3B8),
+                    color = Color(0xFFCBD5E1),
                     letterSpacing = 0.8.sp
                 )
                 Surface(
                     shape = CircleShape,
-                    color = Color(0xFF10B981).copy(alpha = 0.16f)
+                    color = Color(0xFF10B981).copy(alpha = 0.22f)
                 ) {
                     Text(
-                        text = "${config.activeSectionCount()} aktif",
+                        text = "${config.activeSectionCount()} aktif • Tiket Kaca",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF34D399),
+                        color = Color(0xFF6EE7B7),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
 
-            // Actual Widget Frame Mirroring widget_tobacco_dashboard.xml
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                Color(0xD90F1E2E),
-                                Color(0xC4111E2E),
-                                Color(0xB30B1420)
-                            )
+            // Actual Widget Frame Mirroring the Torn Receipt Glass Ticket
+            val ticketGlassFill = Color(0xA80D1C2B)
+            val ticketRimColor = Color(0x66A9CBE8)
+            val ticketTopRimColor = Color(0x80CBE6FF)
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Serrated Top Receipt Edge
+                TicketPreviewZigzagEdge(
+                    isTop = true,
+                    fillColor = ticketGlassFill,
+                    strokeColor = ticketTopRimColor
+                )
+
+                // Ticket Header Band
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ticketGlassFill)
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawLine(
+                            color = ticketRimColor,
+                            start = Offset(0.5.dp.toPx(), 0f),
+                            end = Offset(0.5.dp.toPx(), size.height),
+                            strokeWidth = 1.dp.toPx()
                         )
-                    )
-                    .padding(12.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Header Row
+                        drawLine(
+                            color = ticketRimColor,
+                            start = Offset(size.width - 0.5.dp.toPx(), 0f),
+                            end = Offset(size.width - 0.5.dp.toPx(), size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -749,7 +803,8 @@ private fun WidgetLivePreviewCard(
                             Spacer(Modifier.width(6.dp))
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
-                                color = Color(0x3394A3B8)
+                                color = Color(0x400F2738),
+                                border = BorderStroke(0.8.dp, Color(0x5989B8DC))
                             ) {
                                 Text(
                                     text = badgeText,
@@ -765,7 +820,7 @@ private fun WidgetLivePreviewCard(
                         if (config.showTimestampAndBadge) {
                             Text(
                                 text = currentTimeText,
-                                color = Color(0xFF94A3B8),
+                                color = Color(0xFFCBD5E1),
                                 fontSize = 9.5.sp,
                                 maxLines = 1
                             )
@@ -773,8 +828,9 @@ private fun WidgetLivePreviewCard(
                         if (config.showRefreshButton) {
                             Spacer(Modifier.width(6.dp))
                             Surface(
-                                shape = CircleShape,
-                                color = Color(0x26FFFFFF),
+                                shape = RoundedCornerShape(7.dp),
+                                color = Color(0x47223F5C),
+                                border = BorderStroke(1.dp, Color(0x66A9CBE8)),
                                 modifier = Modifier.size(22.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -788,6 +844,42 @@ private fun WidgetLivePreviewCard(
                             }
                         }
                     }
+                }
+
+                // Signature Perforated Tear Line with Semicircular Side Notches
+                TicketPreviewNotchTearRow(
+                    fillColor = ticketGlassFill,
+                    strokeColor = ticketRimColor,
+                    dashColor = Color(0x80BFE0F8)
+                )
+
+                // Ticket Content Body Band
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ticketGlassFill)
+                ) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        drawLine(
+                            color = ticketRimColor,
+                            start = Offset(0.5.dp.toPx(), 0f),
+                            end = Offset(0.5.dp.toPx(), size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                        drawLine(
+                            color = ticketRimColor,
+                            start = Offset(size.width - 0.5.dp.toPx(), 0f),
+                            end = Offset(size.width - 0.5.dp.toPx(), size.height),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
 
                     // Metric Grid
                     AnimatedVisibility(
@@ -806,9 +898,9 @@ private fun WidgetLivePreviewCard(
                                     modifier = Modifier
                                         .weight(1.15f)
                                         .fillMaxHeight(),
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0x80103B32),
-                                    border = BorderStroke(1.dp, Color(0x4D34D399))
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = Color(0x5C10473A),
+                                    border = BorderStroke(1.dp, Color(0x6634D399))
                                 ) {
                                     Column(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
@@ -868,9 +960,9 @@ private fun WidgetLivePreviewCard(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(1f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color(0x591A2E44),
-                                            border = BorderStroke(1.dp, Color(0x3394A3B8))
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0x3D1C3248),
+                                            border = BorderStroke(1.dp, Color(0x47B8D4EE))
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -905,9 +997,9 @@ private fun WidgetLivePreviewCard(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .weight(1f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color(0x591A2E44),
-                                            border = BorderStroke(1.dp, Color(0x3394A3B8))
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0x3D1C3248),
+                                            border = BorderStroke(1.dp, Color(0x47B8D4EE))
                                         ) {
                                             Column(
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -949,8 +1041,9 @@ private fun WidgetLivePreviewCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(32.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF34D399)
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xCC10B981),
+                                    border = BorderStroke(1.dp, Color(0x99A7F3D0))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -981,8 +1074,9 @@ private fun WidgetLivePreviewCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(32.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFF0284C7)
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xCC0284C7),
+                                    border = BorderStroke(1.dp, Color(0x99BAE6FD))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -1018,8 +1112,173 @@ private fun WidgetLivePreviewCard(
                             modifier = Modifier.padding(vertical = 6.dp)
                         )
                     }
+                    }
                 }
+
+                // Serrated Bottom Receipt Edge
+                TicketPreviewZigzagEdge(
+                    isTop = false,
+                    fillColor = ticketGlassFill,
+                    strokeColor = ticketRimColor
+                )
             }
         }
     }
 }
+
+@Composable
+private fun TicketPreviewZigzagEdge(
+    isTop: Boolean,
+    fillColor: Color,
+    strokeColor: Color
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(10.dp)
+    ) {
+        val teethCount = 16
+        val toothWidth = size.width / teethCount
+        val h = size.height
+        val strokePx = 1.dp.toPx()
+        val halfStroke = strokePx / 2f
+        val peakY = if (isTop) halfStroke + 0.5.dp.toPx() else h - halfStroke - 0.5.dp.toPx()
+        val valleyY = if (isTop) h * 0.72f else h * 0.28f
+        val baseY = if (isTop) h else 0f
+
+        val fillPath = Path().apply {
+            moveTo(0f, baseY)
+            lineTo(0f, valleyY)
+            for (i in 0 until teethCount) {
+                val midX = i * toothWidth + toothWidth / 2f
+                val nextX = (i + 1) * toothWidth
+                lineTo(midX, peakY)
+                lineTo(nextX, valleyY)
+            }
+            lineTo(size.width, baseY)
+            close()
+        }
+
+        val edgePath = Path().apply {
+            moveTo(halfStroke, baseY)
+            lineTo(halfStroke, valleyY)
+            for (i in 0 until teethCount) {
+                val midX = i * toothWidth + toothWidth / 2f
+                val nextX = if (i == teethCount - 1) size.width - halfStroke else (i + 1) * toothWidth
+                lineTo(midX, peakY)
+                lineTo(nextX, valleyY)
+            }
+            lineTo(size.width - halfStroke, baseY)
+        }
+
+        drawPath(path = fillPath, color = fillColor)
+        drawPath(
+            path = edgePath,
+            color = strokeColor,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+}
+
+@Composable
+private fun TicketPreviewNotchTearRow(
+    fillColor: Color,
+    strokeColor: Color,
+    dashColor: Color
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(16.dp)
+    ) {
+        val h = size.height
+        val w = size.width
+        val strokePx = 1.dp.toPx()
+        val halfStroke = strokePx / 2f
+        val notchRadius = 6.5.dp.toPx()
+        val centerY = h / 2f
+
+        val fillPath = Path().apply {
+            moveTo(halfStroke, 0f)
+            lineTo(w - halfStroke, 0f)
+            lineTo(w - halfStroke, centerY - notchRadius)
+            arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                    left = w - halfStroke - notchRadius,
+                    top = centerY - notchRadius,
+                    right = w - halfStroke + notchRadius,
+                    bottom = centerY + notchRadius
+                ),
+                startAngleDegrees = -90f,
+                sweepAngleDegrees = -180f,
+                forceMoveTo = false
+            )
+            lineTo(w - halfStroke, h)
+            lineTo(halfStroke, h)
+            lineTo(halfStroke, centerY + notchRadius)
+            arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                    left = halfStroke - notchRadius,
+                    top = centerY - notchRadius,
+                    right = halfStroke + notchRadius,
+                    bottom = centerY + notchRadius
+                ),
+                startAngleDegrees = 90f,
+                sweepAngleDegrees = -180f,
+                forceMoveTo = false
+            )
+            close()
+        }
+
+        drawPath(path = fillPath, color = fillColor)
+
+        // Left notch stroke
+        val leftRim = Path().apply {
+            moveTo(halfStroke, 0f)
+            lineTo(halfStroke, centerY - notchRadius)
+            arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                    left = halfStroke - notchRadius,
+                    top = centerY - notchRadius,
+                    right = halfStroke + notchRadius,
+                    bottom = centerY + notchRadius
+                ),
+                startAngleDegrees = -90f,
+                sweepAngleDegrees = 180f,
+                forceMoveTo = false
+            )
+            lineTo(halfStroke, h)
+        }
+        drawPath(leftRim, color = strokeColor, style = Stroke(width = strokePx))
+
+        // Right notch stroke
+        val rightRim = Path().apply {
+            moveTo(w - halfStroke, 0f)
+            lineTo(w - halfStroke, centerY - notchRadius)
+            arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                    left = w - halfStroke - notchRadius,
+                    top = centerY - notchRadius,
+                    right = w - halfStroke + notchRadius,
+                    bottom = centerY + notchRadius
+                ),
+                startAngleDegrees = -90f,
+                sweepAngleDegrees = -180f,
+                forceMoveTo = false
+            )
+            lineTo(w - halfStroke, h)
+        }
+        drawPath(rightRim, color = strokeColor, style = Stroke(width = strokePx))
+
+        // Perforated dashed tear line connecting the two notches
+        drawLine(
+            color = dashColor,
+            start = Offset(notchRadius + 6.dp.toPx(), centerY),
+            end = Offset(w - notchRadius - 6.dp.toPx(), centerY),
+            strokeWidth = 1.3.dp.toPx(),
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 5.dp.toPx()), 0f)
+        )
+    }
+}
+
