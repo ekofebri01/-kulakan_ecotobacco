@@ -1,5 +1,14 @@
 # Changelog Eco Tobacco
 
+## v6.3 (Build 35) — 22 Des 2026
+**Popup Mengambang Mandiri dari Kartu Widget**
+
+### What's New
+- **Akses Instan Tanpa Membuka Aplikasi Penuh**: Mengetuk kartu **Kulakan**, **Rencana**, atau **Katalog Stok** pada widget layar utama kini langsung membuka jendela popup mengambang mandiri di atas wallpaper tanpa melewati layar pembuka (*splash screen*) atau membuka aplikasi penuh.
+- **Tiga Tampilan Popup Terpisah & Kembali ke Beranda HP**: Popup **Rekap Kulakan** menampilkan filter periode cepat, ringkasan, dan daftar transaksi per tanggal; popup **Rencana Kulakan** menyediakan daftar rencana dan ceklist interaktif kontras tinggi untuk mencentang item langsung; popup **Katalog Stok** dilengkapi pencarian cepat, filter kategori, harga, dan penanda stok rendah. Tombol *Kembali*, ikon *X*, atau ketuk di luar popup langsung kembali ke layar utama HP sambil menyinkronkan angka widget secara otomatis saat data berubah.
+
+---
+
 ## v6.2 (Build 34) — 20 Des 2026
 **Widget Unik Tiket Nota Sobek Kaca Semi-Transparan**
 

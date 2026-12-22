@@ -295,18 +295,18 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
             PendingIntent.getBroadcast(context, REQ_REFRESH, refreshIntent, flags)
         )
 
-        // Navigation actions
+        // Navigation actions: metric cards open standalone floating popups directly over launcher
         views.setOnClickPendingIntent(
             R.id.card_widget_hero,
-            createNavPendingIntent(context, Routes.REPORTS_THIS_MONTH, REQ_NAV_REPORTS, flags)
+            createQuickViewPendingIntent(context, QuickWidgetViewMode.KULAKAN, REQ_NAV_REPORTS, flags)
         )
         views.setOnClickPendingIntent(
             R.id.card_widget_plans,
-            createNavPendingIntent(context, Routes.PROCUREMENT_PLANNING, REQ_NAV_PLANS, flags)
+            createQuickViewPendingIntent(context, QuickWidgetViewMode.PLANS, REQ_NAV_PLANS, flags)
         )
         views.setOnClickPendingIntent(
             R.id.card_widget_stock,
-            createNavPendingIntent(context, Routes.PRODUCT_MASTER, REQ_NAV_PRODUCTS, flags)
+            createQuickViewPendingIntent(context, QuickWidgetViewMode.STOCK, REQ_NAV_PRODUCTS, flags)
         )
         views.setOnClickPendingIntent(
             R.id.widget_header,
@@ -358,6 +358,23 @@ class TobaccoAppWidgetProvider : AppWidgetProvider() {
         }
 
         return views
+    }
+
+    private fun createQuickViewPendingIntent(
+        context: Context,
+        mode: QuickWidgetViewMode,
+        requestCode: Int,
+        flags: Int
+    ): PendingIntent {
+        val intent = Intent(context, QuickWidgetViewActivity::class.java).apply {
+            putExtra(QuickWidgetViewActivity.EXTRA_WIDGET_VIEW_MODE, mode.key)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+            )
+        }
+        return PendingIntent.getActivity(context, requestCode, intent, flags)
     }
 
     private fun createNavPendingIntent(
