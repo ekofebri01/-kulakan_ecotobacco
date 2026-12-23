@@ -75,40 +75,124 @@ object ReceiptScannerManager {
         }
     }
 
+    internal fun shouldProbeOtherOrientations(
+        itemCount: Int,
+        validItemCount: Int,
+        isMathValid: Boolean,
+        overallConfidence: Int
+    ): Boolean {
+        if (itemCount == 0) return true
+        if (isMathValid && validItemCount == itemCount && overallConfidence >= 84) return false
+        return !isMathValid || validItemCount < 2 || overallConfidence < 75
+    }
+
+    internal fun isStrongReceiptEval(
+        itemCount: Int,
+        validItemCount: Int,
+        isMathValid: Boolean,
+        overallConfidence: Int
+    ): Boolean {
+        return itemCount > 0 && isMathValid && validItemCount == itemCount && overallConfidence >= 84
+    }
+
     private suspend fun scanBitmapInternal(sourceBitmap: Bitmap): ScannedReceiptResult {
         var enhancedBitmap: Bitmap? = null
+        var orientedSourceBitmap: Bitmap? = null
         var deskewedSource: Bitmap? = null
         var deskewedEnhanced: Bitmap? = null
+        var shadowEnhancedBitmap: Bitmap? = null
         val hwRegionsToRecycle = mutableListOf<ReceiptImagePreprocessor.HandwritingCropRegion>()
 
         return try {
-            // Pass 1: Citra yang telah dinormalisasi bayangannya & ditingkatkan kontrasnya
+            // Pass 1: Citra yang telah dinormalisasi bayangannya & ditingkatkan kontrasnya (0°)
             enhancedBitmap = ReceiptImagePreprocessor.enhanceForReceiptOcr(sourceBitmap)
             val enhancedOcr = OcrEngine.recognize(InputImage.fromBitmap(enhancedBitmap, 0))
-            val enhancedEval = evaluateIfNonEmpty(enhancedOcr)
-            var bestEval = enhancedEval
+            var winningOrientationDeg = 0
+            var bestEval = evaluateIfNonEmpty(enhancedOcr, winningOrientationDeg)
 
-            // Pass 2 (Deskew otomatis): bila kemiringan dominan >= 1.2°, luruskan bitmap lalu OCR ulang
-            val skewAngle = enhancedOcr.dominantSkewAngle
+            // Pass 2 (Auto-Orientasi 90°/270°/180° tanpa bergantung EXIF):
+            // Dijalankan hanya bila hasil 0° masih kosong/lemah/tidak lolos validasi matematis.
+            val shouldProbeRotations = bestEval == null || shouldProbeOtherOrientations(
+                itemCount = bestEval.result.items.size,
+                validItemCount = bestEval.validItemCount,
+                isMathValid = bestEval.isMathValid,
+                overallConfidence = bestEval.result.overallConfidence
+            )
+
+            if (shouldProbeRotations) {
+                val rotationOrder = ReceiptImagePreprocessor
+                    .getPreferredRotationOrder(sourceBitmap.width, sourceBitmap.height)
+                    .drop(1)
+
+                for (angle in rotationOrder) {
+                    val rotOcr = OcrEngine.recognize(InputImage.fromBitmap(enhancedBitmap, angle))
+                    val rotEval = evaluateIfNonEmpty(rotOcr, angle)
+                    val chosen = selectBetterEvaluation(bestEval, rotEval)
+                    if (chosen === rotEval && rotEval != null) {
+                        bestEval = rotEval
+                        winningOrientationDeg = angle
+                    }
+                    if (rotEval != null && isStrongReceiptEval(
+                            itemCount = rotEval.result.items.size,
+                            validItemCount = rotEval.validItemCount,
+                            isMathValid = rotEval.isMathValid,
+                            overallConfidence = rotEval.result.overallConfidence
+                        )
+                    ) {
+                        break
+                    }
+                }
+            }
+
+            // Samakan arah bitmap kerja ke orientasi menang agar deskew, shadow fallback, raw, dan ROI tepat tegak
+            val uprightSourceBitmap = if (winningOrientationDeg != 0) {
+                val rotatedSrc = ReceiptImagePreprocessor.rotateBitmap(sourceBitmap, winningOrientationDeg.toFloat())
+                if (rotatedSrc !== sourceBitmap) {
+                    orientedSourceBitmap = rotatedSrc
+                }
+                orientedSourceBitmap ?: sourceBitmap
+            } else {
+                sourceBitmap
+            }
+
+            // Pass 3 (Deskew otomatis): bila kemiringan dominan >= 1.2°, luruskan bitmap lalu OCR ulang
+            val skewAngle = bestEval?.ocrResult?.dominantSkewAngle ?: enhancedOcr.dominantSkewAngle
             val activeSourceBitmap = if (abs(skewAngle) in 1.2f..20f) {
-                val rotated = ReceiptImagePreprocessor.rotateBitmap(sourceBitmap, -skewAngle)
-                if (rotated !== sourceBitmap) {
+                val rotated = ReceiptImagePreprocessor.rotateBitmap(uprightSourceBitmap, -skewAngle)
+                if (rotated !== uprightSourceBitmap) {
                     deskewedSource = rotated
                 }
-                val straightenedInput = deskewedSource ?: sourceBitmap
+                val straightenedInput = deskewedSource ?: uprightSourceBitmap
                 val straightEnh = ReceiptImagePreprocessor.enhanceForReceiptOcr(straightenedInput)
                 if (straightEnh !== straightenedInput) {
                     deskewedEnhanced = straightEnh
                 }
                 val deskewedOcr = OcrEngine.recognize(InputImage.fromBitmap(deskewedEnhanced ?: straightenedInput, 0))
-                val deskewedEval = evaluateIfNonEmpty(deskewedOcr)
+                val deskewedEval = evaluateIfNonEmpty(deskewedOcr, winningOrientationDeg)
                 bestEval = selectBetterEvaluation(bestEval, deskewedEval)
                 straightenedInput
             } else {
-                sourceBitmap
+                uprightSourceBitmap
             }
 
-            // Pass 3 (Raw fallback): jalankan pada citra asli (lurus) bila hasil belum sempurna secara matematis/kejelasan
+            // Pass 4 (Shadowed & Faded Thermal Fallback): aktif bila masih ada item ragu atau total belum cocok
+            val needsShadowFallback = bestEval == null ||
+                bestEval.result.items.isEmpty() ||
+                !bestEval.isMathValid ||
+                bestEval.result.overallConfidence < 84 ||
+                bestEval.result.items.any { it.needsReview }
+
+            if (needsShadowFallback) {
+                val shadowBmp = ReceiptImagePreprocessor.enhanceForShadowedThermalOcr(activeSourceBitmap)
+                if (shadowBmp !== activeSourceBitmap) {
+                    shadowEnhancedBitmap = shadowBmp
+                }
+                val shadowOcr = OcrEngine.recognize(InputImage.fromBitmap(shadowBmp, 0))
+                val shadowEval = evaluateIfNonEmpty(shadowOcr, winningOrientationDeg)
+                bestEval = selectBetterEvaluation(bestEval, shadowEval)
+            }
+
+            // Pass 5 (Raw fallback): jalankan pada citra asli (sudah tegak) bila hasil masih belum sempurna
             val shouldRunRawPass = bestEval == null ||
                 bestEval.result.items.isEmpty() ||
                 !bestEval.isMathValid ||
@@ -117,12 +201,11 @@ object ReceiptScannerManager {
 
             if (shouldRunRawPass) {
                 val rawOcr = OcrEngine.recognize(InputImage.fromBitmap(activeSourceBitmap, 0))
-                val rawEval = evaluateIfNonEmpty(rawOcr)
+                val rawEval = evaluateIfNonEmpty(rawOcr, winningOrientationDeg)
                 bestEval = selectBetterEvaluation(bestEval, rawEval)
             }
 
-            // Pass 4 (Offline Handwriting ROI): potong & perjelas zona tulisan tangan (tinta biru / bawah footer),
-            // hapus garis bawah pulpen, tebalkan goresan tipis, upscale 2x, lalu gabungkan hasilnya.
+            // Pass 6 (Offline Handwriting ROI): potong & perjelas zona tulisan tangan (tinta biru / bawah footer)
             val footerBottomY = bestEval?.ocrResult?.lines
                 ?.filter { ReceiptParser.isPrintedFooterOrMetadata(it.text) }
                 ?.maxOfOrNull { it.bottom }
@@ -163,7 +246,7 @@ object ReceiptScannerManager {
                         lines = mergedLines,
                         dominantSkewAngle = bestEval?.ocrResult?.dominantSkewAngle ?: 0f
                     )
-                    val mergedEval = evaluateIfNonEmpty(mergedOcr)
+                    val mergedEval = evaluateIfNonEmpty(mergedOcr, winningOrientationDeg)
                     bestEval = selectBetterEvaluation(bestEval, mergedEval)
                 }
             }
@@ -175,7 +258,13 @@ object ReceiptScannerManager {
                     reg.bitmap.recycle()
                 }
             }
-            listOf(enhancedBitmap, deskewedEnhanced, deskewedSource).forEach { bmp ->
+            listOf(
+                enhancedBitmap,
+                orientedSourceBitmap,
+                deskewedEnhanced,
+                deskewedSource,
+                shadowEnhancedBitmap
+            ).forEach { bmp ->
                 if (bmp != null && bmp !== sourceBitmap && !bmp.isRecycled) {
                     bmp.recycle()
                 }
@@ -221,9 +310,9 @@ object ReceiptScannerManager {
         return vRatio >= 0.40f && hRatio >= 0.30f
     }
 
-    private fun evaluateIfNonEmpty(ocrResult: OcrResult): EvaluatedScan? {
+    private fun evaluateIfNonEmpty(ocrResult: OcrResult, orientationDegrees: Int = 0): EvaluatedScan? {
         if (ocrResult.lines.isEmpty() && ocrResult.fullText.isBlank()) return null
-        return buildEvaluatedScan(ocrResult)
+        return buildEvaluatedScan(ocrResult, orientationDegrees)
     }
 
     private fun selectBetterEvaluation(primary: EvaluatedScan?, secondary: EvaluatedScan?): EvaluatedScan? {
@@ -258,9 +347,9 @@ object ReceiptScannerManager {
     }
 
     fun buildScannedResult(ocrResult: OcrResult): ScannedReceiptResult =
-        buildEvaluatedScan(ocrResult).result
+        buildEvaluatedScan(ocrResult, 0).result
 
-    private fun buildEvaluatedScan(ocrResult: OcrResult): EvaluatedScan {
+    private fun buildEvaluatedScan(ocrResult: OcrResult, orientationDegrees: Int = 0): EvaluatedScan {
         val outcome = ReceiptParser.parseWithDetails(ocrResult.lines)
         val items = outcome.scannedItems
         val detailed = outcome.parsedReceipt
@@ -274,6 +363,7 @@ object ReceiptScannerManager {
         val detectedDate = findDateMatch(ocrResult.fullText)
         val avgConf = if (items.isEmpty()) 0 else items.map { (it.confidence * 100f).roundToInt().coerceIn(0, 100) }.average().roundToInt()
         val hwCount = items.count { it.isHandwritten }
+        val reviewCount = items.count { it.needsReview }
 
         val report = buildString {
             appendLine("--- RECEIPT PARSING REPORT ---")
@@ -282,7 +372,13 @@ object ReceiptScannerManager {
                 SimpleDateFormat("dd MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(it))
             } ?: "Tidak terdeteksi"
             appendLine("Tanggal: $dateStr")
+            if (orientationDegrees != 0) {
+                appendLine("Orientasi Otomatis: Diputar $orientationDegrees°")
+            }
             appendLine("Item Terdeteksi: ${items.size}" + if (hwCount > 0) " ($hwCount tulisan tangan)" else "")
+            if (reviewCount > 0) {
+                appendLine("Perlu Cek Manual: $reviewCount item")
+            }
             appendLine("Rata-rata Akurasi: $avgConf%")
             if (detailed.total != null) appendLine("Total Nota: Rp ${detailed.total}")
             if (detailed.issues.isNotEmpty()) {
@@ -293,11 +389,12 @@ object ReceiptScannerManager {
             items.forEachIndexed { i, it ->
                 val confPct = (it.confidence * 100f).roundToInt().coerceIn(0, 100)
                 val hwTag = if (it.isHandwritten) " [TULISAN TANGAN]" else ""
-                appendLine("${i + 1}. ${it.name} | ${it.quantity} ${it.unit} x ${it.price.toLong()} ($confPct%)$hwTag")
+                val reviewTag = if (it.needsReview) " [CEK ULANG]" else ""
+                appendLine("${i + 1}. ${it.name} | ${it.quantity} ${it.unit} x ${it.price.toLong()} ($confPct%)$hwTag$reviewTag")
             }
         }
 
-        AppLogger.i("ReceiptScannerManager", "Scan selesai: ${items.size} item (hw=$hwCount), conf=$avgConf%, validMath=${detailed.isValid}")
+        AppLogger.i("ReceiptScannerManager", "Scan selesai: ${items.size} item (hw=$hwCount, review=$reviewCount, rot=$orientationDegrees), conf=$avgConf%, validMath=${detailed.isValid}")
 
         val scannedResult = ScannedReceiptResult(
             items = items,

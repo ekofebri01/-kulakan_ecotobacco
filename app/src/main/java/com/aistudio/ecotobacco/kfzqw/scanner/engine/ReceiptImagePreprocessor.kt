@@ -87,6 +87,18 @@ object ReceiptImagePreprocessor {
         return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
     }
 
+    /**
+     * Urutan cerdas percobaan orientasi gambar ketika tidak ada/hilang metadata EXIF:
+     * Foto nota umumnya potret; bila gambar melebar (landscape), utamakan 90° dan 270° sebelum 180°.
+     */
+    fun getPreferredRotationOrder(width: Int, height: Int): List<Int> {
+        return if (width > height) {
+            listOf(0, 90, 270, 180)
+        } else {
+            listOf(0, 180, 90, 270)
+        }
+    }
+
     private fun readExifRotationDegrees(context: Context, uri: Uri): Float {
         return try {
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -282,6 +294,172 @@ object ReceiptImagePreprocessor {
 
         for (i in 0 until pixelCount) {
             pixels[i] = lut[normLuma[i]]
+        }
+
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, width, 0, 0, width, height)
+        }
+    }
+
+    /**
+     * Profil peningkatan cadangan khusus nota thermal berbayang berat atau bertinta tipis/pudar:
+     * menggunakan grid pencahayaan lokal lebih rapat (16x24), normalisasi kontras lokal lebih ketat,
+     * serta penajaman tepi ringan (unsharp mask 3x3) agar titik desimal & angka kecil tetap tajam.
+     */
+    fun enhanceForShadowedThermalOcr(source: Bitmap): Bitmap {
+        val width = source.width
+        val height = source.height
+        if (width < 4 || height < 4) return source
+
+        val working = if (source.config == Bitmap.Config.ARGB_8888) {
+            source
+        } else {
+            source.copy(Bitmap.Config.ARGB_8888, false) ?: return source
+        }
+
+        val pixelCount = width * height
+        val pixels = IntArray(pixelCount)
+        working.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (working !== source) {
+            working.recycle()
+        }
+
+        val luma = IntArray(pixelCount)
+        for (i in 0 until pixelCount) {
+            val c = pixels[i]
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val baseLuma = (r * 299 + g * 587 + b * 114) / 1000
+            val maxGB = max(g, b)
+            val isRedMark = (r - maxGB) >= 30 && r >= 110
+            val isBlueInk = (b - r) >= 16 && r < 150
+            luma[i] = when {
+                isRedMark -> min(255, (r * 1.18f).toInt())
+                isBlueInk -> min(baseLuma, (r * 0.48f + g * 0.42f).toInt())
+                else -> baseLuma
+            }.coerceIn(0, 255)
+        }
+
+        // Grid lebih rapat untuk mengikuti batas bayangan tajam di atas kertas
+        val gridCols = 16
+        val gridRows = 24
+        val cellWhite = FloatArray(gridCols * gridRows)
+        val bins = IntArray(32)
+
+        for (gy in 0 until gridRows) {
+            val yStart = (gy * height) / gridRows
+            val yEnd = max(yStart + 1, ((gy + 1) * height) / gridRows)
+            for (gx in 0 until gridCols) {
+                val xStart = (gx * width) / gridCols
+                val xEnd = max(xStart + 1, ((gx + 1) * width) / gridCols)
+                bins.fill(0)
+                var count = 0
+                var y = yStart
+                while (y < yEnd) {
+                    val rowOff = y * width
+                    var x = xStart
+                    while (x < xEnd) {
+                        bins[(luma[rowOff + x] ushr 3).coerceIn(0, 31)]++
+                        count++
+                        x += 2
+                    }
+                    y += 2
+                }
+                val target = (count * 0.72f).toInt().coerceAtLeast(1)
+                var acc = 0
+                var est = 190f
+                for (bIdx in 0..31) {
+                    acc += bins[bIdx]
+                    if (acc >= target) {
+                        est = (bIdx * 8 + 4).toFloat()
+                        break
+                    }
+                }
+                cellWhite[gy * gridCols + gx] = est.coerceIn(70f, 255f)
+            }
+        }
+
+        val smoothWhite = FloatArray(gridCols * gridRows)
+        for (gy in 0 until gridRows) {
+            for (gx in 0 until gridCols) {
+                var sum = 0f
+                var n = 0
+                for (dy in -1..1) {
+                    val ny = (gy + dy).coerceIn(0, gridRows - 1)
+                    for (dx in -1..1) {
+                        val nx = (gx + dx).coerceIn(0, gridCols - 1)
+                        sum += cellWhite[ny * gridCols + nx]
+                        n++
+                    }
+                }
+                smoothWhite[gy * gridCols + gx] = (sum / n).coerceIn(70f, 255f)
+            }
+        }
+
+        val norm = IntArray(pixelCount)
+        val invW = (gridCols - 1).toFloat() / max(1, width - 1).toFloat()
+        val invH = (gridRows - 1).toFloat() / max(1, height - 1).toFloat()
+
+        for (y in 0 until height) {
+            val fy = (y * invH).coerceIn(0f, (gridRows - 1).toFloat())
+            val gy0 = fy.toInt().coerceIn(0, gridRows - 1)
+            val gy1 = (gy0 + 1).coerceIn(0, gridRows - 1)
+            val ty = fy - gy0
+            val rowOff = y * width
+
+            for (x in 0 until width) {
+                val fx = (x * invW).coerceIn(0f, (gridCols - 1).toFloat())
+                val gx0 = fx.toInt().coerceIn(0, gridCols - 1)
+                val gx1 = (gx0 + 1).coerceIn(0, gridCols - 1)
+                val tx = fx - gx0
+
+                val w00 = smoothWhite[gy0 * gridCols + gx0]
+                val w10 = smoothWhite[gy0 * gridCols + gx1]
+                val w01 = smoothWhite[gy1 * gridCols + gx0]
+                val w11 = smoothWhite[gy1 * gridCols + gx1]
+                val localWhite = ((w00 + (w10 - w00) * tx) + ((w01 + (w11 - w01) * tx) - (w00 + (w10 - w00) * tx)) * ty)
+                    .coerceAtLeast(70f)
+
+                val idx = rowOff + x
+                val ratio = (luma[idx] / localWhite).coerceIn(0f, 1.15f)
+                // Binarisasi adaptif lembut: mempertahankan detail desimal sambil menekan bayangan abu-abu
+                val v = when {
+                    ratio >= 0.84f -> 255
+                    ratio <= 0.50f -> 0
+                    else -> (((ratio - 0.50f) / 0.34f).pow(1.15f) * 255f).toInt()
+                }.coerceIn(0, 255)
+                norm[idx] = v
+            }
+        }
+
+        // Penajaman tepi ringan (unsharp mask) khusus karakter tipis pada tinta thermal
+        for (y in 1 until height - 1) {
+            val rowOff = y * width
+            for (x in 1 until width - 1) {
+                val idx = rowOff + x
+                val center = norm[idx]
+                val blur = (
+                    norm[idx - 1] + norm[idx + 1] +
+                        norm[idx - width] + norm[idx + width] +
+                        center * 2
+                    ) / 6
+                val sharpened = (center + ((center - blur) * 0.7f).toInt()).coerceIn(0, 255)
+                pixels[idx] = (0xFF shl 24) or (sharpened shl 16) or (sharpened shl 8) or sharpened
+            }
+        }
+        // Salin border 1px tanpa akses di luar batas
+        for (x in 0 until width) {
+            val top = norm[x]
+            val bot = norm[(height - 1) * width + x]
+            pixels[x] = (0xFF shl 24) or (top shl 16) or (top shl 8) or top
+            pixels[(height - 1) * width + x] = (0xFF shl 24) or (bot shl 16) or (bot shl 8) or bot
+        }
+        for (y in 1 until height - 1) {
+            val left = norm[y * width]
+            val right = norm[y * width + (width - 1)]
+            pixels[y * width] = (0xFF shl 24) or (left shl 16) or (left shl 8) or left
+            pixels[y * width + (width - 1)] = (0xFF shl 24) or (right shl 16) or (right shl 8) or right
         }
 
         return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {

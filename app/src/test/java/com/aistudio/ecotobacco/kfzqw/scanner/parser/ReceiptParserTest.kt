@@ -365,4 +365,83 @@ class ReceiptParserTest {
         assertEquals(1, outcome.scannedItems.size)
         assertEquals("VIOLIN", outcome.scannedItems[0].name)
     }
+
+    @Test
+    fun testMadumaKasirPintarDecimalReceiptWithOcrNoise() {
+        val lines = listOf(
+            line("MADUMA TEMBAKAU", left = 150, top = 20, right = 340),
+            line("jl pakel 19 laweyan", left = 135, top = 50, right = 345),
+            line("277039620261223101611", left = 120, top = 76, right = 360),
+            line("2026-12-23", left = 40, top = 112, right = 140),
+            line("maduma grosirsolo", left = 220, top = 112, right = 420),
+            line("10:16:11", left = 40, top = 138, right = 120),
+            line("KOH ARI", left = 310, top = 138, right = 410),
+            line("No.0-1342", left = 40, top = 164, right = 140),
+            line("------------------------------------", left = 40, top = 190, right = 420),
+            line("CAMLOK AMERICAN BLEND RED", left = 40, top = 216, right = 330),
+            line("1 X 133,000", left = 40, top = 244, right = 160),
+            line("Pp 133.000", left = 310, top = 245, right = 420),
+            line("CAMLOK JARUM", left = 40, top = 274, right = 210),
+            line("1 X 133,000", left = 40, top = 302, right = 160),
+            line("Rp 133.000", left = 310, top = 302, right = 420),
+            line("FILTER MILD ORI (GIR)", left = 40, top = 332, right = 270),
+            line("1 X 150,000", left = 40, top = 360, right = 160),
+            line("R 150.000", left = 310, top = 360, right = 420),
+            line("FILTER REG ORI 8 (GIR)", left = 40, top = 390, right = 280),
+            line("1 X 145,000", left = 40, top = 418, right = 160),
+            line("8p 145.000", left = 310, top = 418, right = 420),
+            line("MOLE SIMADU PRIMA", left = 40, top = 448, right = 240),
+            line("1 X 55,000", left = 40, top = 476, right = 155),
+            line("Kp 55.000", left = 310, top = 476, right = 420),
+            line("ROYO BIRU", left = 40, top = 506, right = 170),
+            line("1 X 65,000", left = 40, top = 534, right = 155),
+            line("Rp 65.000", left = 310, top = 534, right = 420),
+            line("TBK ORI DARMAWANGI", left = 40, top = 564, right = 260),
+            // Faded leading zero on decimal quantity
+            line(".5 X 175,000", left = 40, top = 592, right = 170),
+            line("Rp 87.500", left = 310, top = 592, right = 420),
+            line("------------------------------------", left = 40, top = 622, right = 420),
+            line("Total", left = 40, top = 650, right = 110),
+            line("Rp 768.500", left = 300, top = 650, right = 420),
+            line("Bayar (Cash)", left = 40, top = 678, right = 165),
+            line("Rp 768.500", left = 300, top = 678, right = 420),
+            line("Kembali", left = 40, top = 706, right = 120),
+            line("Rp 0", left = 360, top = 706, right = 420),
+            line("Link Kritik dan Saran:", left = 95, top = 750, right = 310),
+            line("olshopin.com/f/2598479", left = 95, top = 776, right = 320),
+            line("Powered by Kasir Pintar", left = 95, top = 802, right = 320),
+            line("www.kasirpintar.co.id", left = 95, top = 828, right = 320)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        assertTrue("Expected valid receipt, issues=${outcome.parsedReceipt.issues}", outcome.parsedReceipt.isValid)
+        assertEquals(7, outcome.scannedItems.size)
+        assertEquals(768_500L, outcome.parsedReceipt.total)
+        assertEquals(768_500L, outcome.parsedReceipt.paid)
+        assertEquals(0L, outcome.parsedReceipt.change)
+
+        val lastItem = outcome.scannedItems.last()
+        assertEquals("TBK ORI DARMAWANGI", lastItem.name)
+        assertEquals(0.5, lastItem.quantity, 0.001)
+        assertEquals(175_000.0, lastItem.unitPrice, 0.01)
+        assertEquals(87_500.0, lastItem.totalPrice, 0.01)
+        assertFalse(lastItem.needsReview)
+    }
+
+    @Test
+    fun testDecimalMismatchFormatsQtyAccuratelyAndFlagsForReview() {
+        val lines = listOf(
+            line("TBK ORI DARMAWANGI", left = 40, top = 50),
+            line("0.5 X 175,000 Rp 95.000", left = 40, top = 80),
+            line("Total Rp 95.000", left = 40, top = 120)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        assertFalse(outcome.parsedReceipt.isValid)
+        assertTrue(outcome.scannedItems[0].needsReview)
+        assertTrue(
+            "Expected decimal 0.5 in issue, got ${outcome.parsedReceipt.issues}",
+            outcome.parsedReceipt.issues.any { it.contains("0.5 x 175000 != 95000") }
+        )
+    }
 }

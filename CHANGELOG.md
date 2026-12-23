@@ -1,5 +1,15 @@
 # Changelog Eco Tobacco
 
+## v6.4 (Build 36) — 23 Des 2026
+**Peningkatan Akurasi Engine Scan Nota 100% Offline**
+
+### What's New
+- **Deteksi Orientasi Otomatis 90°/270°/180°**: Pemindai nota kini otomatis memutar foto yang tersimpan miring atau menyamping tanpa metadata EXIF (memprioritaskan rotasi 90°/270° untuk foto *landscape*) dan berhenti lebih awal begitu ditemukan hasil dengan hitungan total yang cocok.
+- **Mode Khusus Nota Thermal Berbayang & Tinta Pudar**: Menambahkan jalur cadangan kontras lokal lebih rapat disertai penajaman teks tipis agar nota di bawah bayangan kamera tetap terbaca jelas 100% offline.
+- **Pembacaan Desimal & Penanda Cek Ulang Lebih Akurat**: Memperluas toleransi salah baca simbol `Rp` dan angka desimal pudar (seperti `.5` maupun `0.5`), memperbaiki format desimal pada pesan validasi matematis, serta tetap menandai setiap item yang meragukan untuk pengecekan manual beserta info rotasi otomatis di laporan scan.
+
+---
+
 ## v6.3 (Build 35) — 22 Des 2026
 **Popup Mengambang Mandiri dari Kartu Widget**
 

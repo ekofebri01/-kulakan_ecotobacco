@@ -54,21 +54,21 @@ object ReceiptParser {
     )
 
     // Pola baris harga kasir 2-baris:
-    // "1 x 133.000   Rp 133.000", "1 X 133,000 Rp 133.000 ✓", "1X133,000 Rp 133.000 v"
+    // "1 x 133.000   Rp 133.000", "0.5 X 175,000 Rp 87.500", ".5 X 175,000 Pp 87.500 ✓"
     private val TWO_LINE_QTY_ROW = Regex(
-        """^([0-9OoIl]+(?:[.,][0-9OoIl]+)?)\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)\s+(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:\s+(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
+        """^((?:[0-9OoIl]+(?:[.,][0-9OoIl]+)?)|(?:[.,][0-9OoIl]+))\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:(?:R[pobd]|[PK]p|8p|R)\.?\s*)?([0-9OoIlSB.,]+)\s+(?:(?:R[pobd]|[PK]p|8p|R)\.?\s*)?([0-9OoIlSB.,]+)(?:\s+(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
         RegexOption.IGNORE_CASE
     )
 
-    // Baris kiri yang terpisah saat struk agak miring: "1 X 133,000" (tanpa subtotal di kanan)
+    // Baris kiri yang terpisah saat struk agak miring: "1 X 133,000" atau ".5 X 175,000"
     private val SPLIT_LEFT_QTY_PRICE_ROW = Regex(
-        """^([0-9OoIl]+(?:[.,][0-9OoIl]+)?)\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)\s*$""",
+        """^((?:[0-9OoIl]+(?:[.,][0-9OoIl]+)?)|(?:[.,][0-9OoIl]+))\s*(?:([a-zA-Z]+)\s*)?[xX×*]\s*(?:(?:R[pobd]|[PK]p|8p|R)\.?\s*)?([0-9OoIlSB.,]+)\s*$""",
         RegexOption.IGNORE_CASE
     )
 
     // Baris kanan terpisah saat struk agak miring: "Rp 133.000" (+ opsional coretan centang/garis bawah pulpen)
     private val SPLIT_RIGHT_PRICE_ROW = Regex(
-        """^[\-_–—=~\s]*(?:R[pobd]\.?\s*)?([0-9OoIlSB.,]+)(?:[\-_–—=~\s]*(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
+        """^[\-_–—=~\s]*(?:(?:R[pobd]|[PK]p|8p|R)\.?\s*)?([0-9OoIlSB.,]+)(?:[\-_–—=~\s]*(?:[^\p{Alnum}\s]{1,3}|[vVmMnNrRlI]))?\s*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -374,19 +374,29 @@ object ReceiptParser {
         if (requireDigit && raw.none { it.isDigit() }) return null
         val cleaned = normalizeConfusableDigits(
             raw.trim()
-                .replace(Regex("^(?i)r[pobd]\\.?"), "")
+                .replace(Regex("^(?i)(?:r[pobd]|[pk]p|8p)\\.?\\s*"), "")
+                .replace(Regex("^(?i)r(?=\\s|\\d)\\.?\\s*"), "")
                 .replace(Regex("[.,]00$"), "")
         ).replace(Regex("[^0-9]"), "")
         return cleaned.toLongOrNull()
     }
 
     private fun toOcrQuantity(raw: String): Double? {
-        val cleaned = raw
+        val replaced = raw
             .trim()
             .replace('O', '0').replace('o', '0')
             .replace('l', '1').replace('I', '1')
             .replace(',', '.')
+        val cleaned = if (replaced.startsWith(".")) "0$replaced" else replaced
         return cleaned.toDoubleOrNull()
+    }
+
+    private fun formatQtyForMessage(qty: Double): String {
+        return if (qty % 1.0 == 0.0) {
+            qty.toLong().toString()
+        } else {
+            qty.toBigDecimal().stripTrailingZeros().toPlainString()
+        }
     }
 
     private fun lastAmount(text: String): Long? =
@@ -769,8 +779,9 @@ object ReceiptParser {
         if (isHandwritten) reasons += "Catatan tulisan tangan"
         if (low) reasons += "Confidence OCR rendah (${(effectiveConf * 100).toInt()}%)"
         if (mathMismatch) {
-            reasons += "$name: $qty x $unitPrice != $sub"
-            issues += "$name: ${qty.toInt()} x $unitPrice != $sub"
+            val formattedQty = formatQtyForMessage(qty)
+            reasons += "$name: $formattedQty x $unitPrice != $sub"
+            issues += "$name: $formattedQty x $unitPrice != $sub"
         }
 
         val scanned = ScannedItem(
