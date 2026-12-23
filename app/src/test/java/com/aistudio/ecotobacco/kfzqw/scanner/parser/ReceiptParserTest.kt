@@ -444,4 +444,67 @@ class ReceiptParserTest {
             outcome.parsedReceipt.issues.any { it.contains("0.5 x 175000 != 95000") }
         )
     }
+
+    @Test
+    fun testShadowedBavarCashAndFooterTyposAreNeverCountedAsItems() {
+        val lines = listOf(
+            line("MADUMA TEMBAKAU", left = 150, top = 20, right = 340),
+            line("CAMLOK AMERICAN BLEND RED", left = 40, top = 120, right = 330),
+            line("1 X 133,000", left = 40, top = 148, right = 160),
+            line("Rp 133.000", left = 310, top = 148, right = 420),
+            line("CAMLOK JARUM", left = 40, top = 178, right = 210),
+            line("1 X 133,000", left = 40, top = 206, right = 160),
+            line("Rp 133.000", left = 310, top = 206, right = 420),
+            line("FILTER MILD ORI (GIR)", left = 40, top = 236, right = 270),
+            line("1 X 150,000", left = 40, top = 264, right = 160),
+            line("Rp 150.000", left = 310, top = 264, right = 420),
+            line("FILTER REG ORI 8 (GIR)", left = 40, top = 294, right = 280),
+            line("1 X 145,000", left = 40, top = 322, right = 160),
+            line("Rp 145.000", left = 310, top = 322, right = 420),
+            line("MOLE SIMADU PRIMA", left = 40, top = 352, right = 240),
+            line("1 X 55,000", left = 40, top = 380, right = 155),
+            line("Rp 55.000", left = 310, top = 380, right = 420),
+            line("ROYO BIRU", left = 40, top = 410, right = 170),
+            line("1 X 65,000", left = 40, top = 438, right = 155),
+            line("Rp 65.000", left = 310, top = 438, right = 420),
+            line("TBK ORI DARMAWANGI", left = 40, top = 468, right = 260),
+            line("0.5 X 175,000", left = 40, top = 496, right = 170),
+            line("Rp 87.500", left = 310, top = 496, right = 420),
+            // Footer with shadowed OCR glitches including exact screenshot bug "Bavar (Cash)"
+            line("Tota1", left = 40, top = 540, right = 110, confidence = 0.72f),
+            line("Rp 768.500", left = 300, top = 540, right = 420, confidence = 0.72f),
+            line("Bavar (Cash)", left = 40, top = 570, right = 170, confidence = 0.79f, isHandwritten = true),
+            line("Rp 768.500", left = 300, top = 570, right = 420, confidence = 0.79f, isHandwritten = true),
+            line("Kemba1i", left = 40, top = 600, right = 120, confidence = 0.70f),
+            line("Rp 0", left = 360, top = 600, right = 420, confidence = 0.70f)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        assertTrue("Expected valid receipt, issues=${outcome.parsedReceipt.issues}", outcome.parsedReceipt.isValid)
+        assertEquals(7, outcome.scannedItems.size)
+        assertFalse(outcome.scannedItems.any { it.name.contains("bavar", ignoreCase = true) || it.name.contains("cash", ignoreCase = true) })
+        assertEquals(768_500L, outcome.parsedReceipt.total)
+        assertEquals(768_500L, outcome.parsedReceipt.paid)
+        assertEquals(0L, outcome.parsedReceipt.change)
+    }
+
+    @Test
+    fun testSeverelyGarbledDuplicateTotalLineAfterFooterIsRejected() {
+        val lines = listOf(
+            line("ROYO BIRU", left = 40, top = 100),
+            line("1 X 65,000 Rp 65.000", left = 40, top = 128),
+            line("Total Rp 65.000", left = 40, top = 170),
+            // Garbled "Bayar" without "(Cash)" matching exact printed total
+            line("8vyr Rp 65.000", left = 40, top = 200, confidence = 0.75f, isHandwritten = true),
+            // Garbled "(Cash)" even with prefix destroyed
+            line("8av4r (Cash) Rp 65.000", left = 40, top = 230, confidence = 0.75f, isHandwritten = true)
+        )
+
+        val outcome = ReceiptParser.parseWithDetails(lines)
+        assertTrue("Expected valid receipt, issues=${outcome.parsedReceipt.issues}", outcome.parsedReceipt.isValid)
+        assertEquals(1, outcome.scannedItems.size)
+        assertEquals("ROYO BIRU", outcome.scannedItems[0].name)
+        assertEquals(65_000L, outcome.parsedReceipt.total)
+        assertEquals(65_000L, outcome.parsedReceipt.paid)
+    }
 }

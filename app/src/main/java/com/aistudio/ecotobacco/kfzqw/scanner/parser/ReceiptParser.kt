@@ -72,18 +72,24 @@ object ReceiptParser {
         RegexOption.IGNORE_CASE
     )
 
-    // Pola baris footer nota kasir
+    // Pola baris footer nota kasir (toleran salah baca OCR thermal: Bayar->Bavar/Bajar/8ayar, Total->Tota1/T0tal, Kembali->Kemba1i)
     private val FOOTER_REGEX = Regex(
-        """^(sub\s*total|grand\s*total|total|bayar|tunai|cash|kembali|kembalian)\b""",
+        """^(sub\s*t[o0]t[a4][l1i]|gr[a4]nd\s*t[o0]t[a4][l1i]|t[o0]t[a4][l1i]|[b8][a4][yvjg]a[rp1i]|[b8][a4]y[a4]|tun[a4][i1l]|c[a4]sh|kemb[a4][l1i]{1,2}[a4]?n?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    // Pola metode bayar dalam tanda kurung / kata kunci pembayaran pada baris footer
+    private val PAYMENT_FOOTER_HINT_REGEX = Regex(
+        """\((?:cash|tunai|debit|kredit|credit|qris|transfer|edc|gopay|ovo|dana|shopeepay|bca|bri|bni|mandiri)\)|\b(?:bayar|bavar|bajar|baya|tunai|cash|kembali|kembalian|change)\b""",
         RegexOption.IGNORE_CASE
     )
 
     // Regex pola pemisah dekoratif (garis putus-putus atau strip pada nota, termasuk titik/koma acak)
     private val SEPARATOR_REGEX = Regex("""^[\-–—−=_*.#~,:·•\s]{3,}$""")
 
-    // Regex kata kunci summary / transaksi non-item
+    // Regex kata kunci summary / transaksi non-item (toleran salah baca OCR)
     private val SUMMARY_ROW_REGEX = Regex(
-        "^(TOTAL|GRAND\\s+TOTAL|SUBTOTAL|SUB\\s+TOTAL|JUMLAH\\s+TOTAL|JUMLAH|TUNAI|CASH|BAYAR|KEMBALI|KEMBALIAN|CHANGE|DISKON|DISCOUNT|POTONGAN|TAX|PAJAK|PPN|PB1|PEMBULATAN|DEBIT|KREDIT|CREDIT|TRANSFER|QRIS|VOUCHER)(\\s*[:=\\-.]|\\s+\\d|\\s*$)",
+        "^(T[O0]T[A4][L1I]|GR[A4]ND\\s+T[O0]T[A4][L1I]|SUBT[O0]T[A4][L1I]|SUB\\s+T[O0]T[A4][L1I]|JUMLAH\\s+TOTAL|JUMLAH|TUN[A4][I1L]|C[A4]SH|[B8][A4][YVJG]A[RP1I]|[B8][A4]Y[A4]|KEMB[A4][L1I]{1,2}[A4]?N?|CHANGE|DISKON|DISCOUNT|POTONGAN|TAX|PAJAK|PPN|PB1|PEMBULATAN|DEBIT|KREDIT|CREDIT|TRANSFER|QRIS|VOUCHER)(\\s*[:=\\-.(]|\\s+\\d|\\s*R[pobd]|\\s*$)",
         RegexOption.IGNORE_CASE
     )
 
@@ -464,25 +470,40 @@ object ReceiptParser {
             val rowConfAvg = row.mapNotNull { it.confidence }.takeIf { it.isNotEmpty() }?.average()?.toFloat() ?: 0.85f
             val rowHasHandwriting = row.any { it.isHandwritten }
 
-            // Cek footer transaksi terlebih dahulu (Total / Subtotal / Bayar / Kembali)
+            // Cek footer transaksi terlebih dahulu (Total / Subtotal / Bayar / Bavar / Kembali)
             val footerMatch = FOOTER_REGEX.find(text)
-            if (footerMatch != null) {
+            val footerKind = matchFooterKind(footerMatch?.groupValues?.get(1))
+            if (footerMatch != null && footerKind != null) {
                 inFooter = true
                 prevNameText = null
                 prevNameConf = null
                 prevNameHandwritten = false
                 val amount = lastAmount(text.substring(footerMatch.value.length))
-                when (footerMatch.groupValues[1].lowercase().replace(Regex("\\s+"), "")) {
+                when (footerKind) {
                     "subtotal" -> if (subtotalFromFooter == null) subtotalFromFooter = amount
-                    "total", "grandtotal" -> {
+                    "total" -> {
                         if (printedFooterTotal == null && paid == null && postFooterItems.isEmpty()) {
                             printedFooterTotal = amount
                         } else if (amount != null) {
                             revisedFooterTotal = amount
                         }
                     }
-                    "bayar", "tunai", "cash" -> paid = amount ?: paid
-                    "kembali", "kembalian" -> change = amount ?: change
+                    "bayar" -> paid = amount ?: paid
+                    "kembali" -> change = amount ?: change
+                }
+                rowIndex++
+                continue
+            }
+
+            // Tangani baris pembayaran bertanda kurung meski kata depannya rusak parah (mis. "8av4r (Cash) Rp 768.500")
+            if (PAYMENT_FOOTER_HINT_REGEX.containsMatchIn(text)) {
+                inFooter = true
+                prevNameText = null
+                prevNameConf = null
+                prevNameHandwritten = false
+                val amt = lastAmount(text)
+                if (amt != null && (text.contains("cash", ignoreCase = true) || text.contains("tunai", ignoreCase = true) || text.contains("qris", ignoreCase = true) || text.contains("transfer", ignoreCase = true) || text.contains("debit", ignoreCase = true))) {
+                    paid = amt
                 }
                 rowIndex++
                 continue
@@ -562,7 +583,17 @@ object ReceiptParser {
                 }
 
                 val resolvedPostItem = directItem ?: if (consumedNext) parseRowToScannedItem(candidateRow, candidateText) else null
-                if (resolvedPostItem != null && isValidPostFooterItem(resolvedPostItem, candidateText)) {
+                val currentPreFooterSum = scannedItems.sumOf { it.totalPrice.roundToLong() } - postFooterItems.sumOf { it.totalPrice.roundToLong() }
+                val isDuplicateOfFooterTotal = resolvedPostItem != null &&
+                    printedFooterTotal != null &&
+                    abs(currentPreFooterSum - printedFooterTotal!!) <= 100L &&
+                    abs(resolvedPostItem.totalPrice.roundToLong() - printedFooterTotal!!) <= 100L &&
+                    resolvedPostItem.unit.equals("unit", ignoreCase = true) &&
+                    !candidateText.contains(" x ", ignoreCase = true) &&
+                    !candidateText.contains("×") &&
+                    !candidateText.contains("*")
+
+                if (resolvedPostItem != null && !isDuplicateOfFooterTotal && isValidPostFooterItem(resolvedPostItem, candidateText)) {
                     val flaggedItem = markHandwrittenForReview(resolvedPostItem)
                     scannedItems += flaggedItem
                     receiptItems += ReceiptItem(
@@ -573,6 +604,13 @@ object ReceiptParser {
                         lowConfidence = true
                     )
                     postFooterItems += flaggedItem
+                    prevNameText = null
+                    prevNameConf = null
+                    prevNameHandwritten = false
+                    if (consumedNext) rowIndex++
+                } else if (isDuplicateOfFooterTotal) {
+                    // Kemungkinan baris pembayaran/total yang salah terbaca OCR (mis. "Bavar (Cash) Rp 768.500")
+                    if (paid == null) paid = printedFooterTotal
                     prevNameText = null
                     prevNameConf = null
                     prevNameHandwritten = false
@@ -817,10 +855,23 @@ object ReceiptParser {
         )
     }
 
+    private fun matchFooterKind(rawKeyword: String?): String? {
+        if (rawKeyword.isNullOrBlank()) return null
+        val norm = rawKeyword.lowercase().replace(Regex("\\s+"), "")
+        return when {
+            norm.startsWith("sub") -> "subtotal"
+            norm.startsWith("gr") || norm.startsWith("t0t") || norm.startsWith("tot") -> "total"
+            norm.startsWith("b") || norm.startsWith("8") || norm.startsWith("tun") || norm.startsWith("c") -> "bayar"
+            norm.startsWith("kemb") || norm.startsWith("ch") -> "kembali"
+            else -> null
+        }
+    }
+
     fun isPrintedFooterOrMetadata(rowText: String): Boolean {
         val trimmed = rowText.trim()
         if (trimmed.isEmpty()) return false
         return FOOTER_REGEX.containsMatchIn(trimmed) ||
+            PAYMENT_FOOTER_HINT_REGEX.containsMatchIn(trimmed) ||
             SUMMARY_ROW_REGEX.containsMatchIn(trimmed.uppercase()) ||
             shouldIgnoreNonFooterMetadata(trimmed)
     }
@@ -828,7 +879,12 @@ object ReceiptParser {
     private fun isValidPostFooterItem(item: ScannedItem, rawText: String): Boolean {
         if (item.totalPrice < 1000.0) return false
         if (item.name.count { it.isLetter() } < 2) return false
-        if (isPostFooterNonItemText(item.name) || shouldIgnoreNonFooterMetadata(item.name)) return false
+        if (FOOTER_REGEX.containsMatchIn(item.name.trim()) ||
+            PAYMENT_FOOTER_HINT_REGEX.containsMatchIn(rawText) ||
+            SUMMARY_ROW_REGEX.containsMatchIn(item.name.trim().uppercase()) ||
+            isPostFooterNonItemText(item.name) ||
+            shouldIgnoreNonFooterMetadata(item.name)
+        ) return false
 
         val hasExplicitQtyWithUnit = !item.unit.equals("unit", ignoreCase = true)
         val hasMultiplier = rawText.contains(" x ", ignoreCase = true) ||
@@ -843,6 +899,7 @@ object ReceiptParser {
     private fun isPostFooterNonItemText(text: String): Boolean {
         val upper = text.uppercase()
         if (DOMAIN_REGEX.containsMatchIn(text)) return true
+        if (PAYMENT_FOOTER_HINT_REGEX.containsMatchIn(text)) return true
         return POST_FOOTER_NON_ITEM_WORDS.any { upper.contains(it) }
     }
 
